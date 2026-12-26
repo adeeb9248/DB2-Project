@@ -1,0 +1,426 @@
+
+Grant succeeded.
+
+
+Grant succeeded.
+
+
+Grant succeeded.
+
+Connected.
+USER is "HOMEWORKU"
+
+PL/SQL procedure successfully completed.
+
+
+===== Q10: THE REPORT ON THE PROJECT DATA (NO EXTRA ROWS YET) =====
+EXPECT 4 loans: 303 (125), 302 (100), 301 (25), 304 (15)
+SQL> SELECT c.Customer_ID,
+  2  	    c.First_Name || ' ' || c.Last_Name	       AS full_name,
+  3  	    l.Loan_ID,
+  4  	    l.Loan_Amount,
+  5  	    COUNT(*)				       AS late_payments,
+  6  	    SUM(p.Late_Fee)			       AS total_fees,
+  7  	    TO_CHAR(MAX(p.Payment_Date), 'YYYY-MM-DD') AS last_late
+  8  FROM   Loan_Payment p
+  9  JOIN   Loan l     ON l.Loan_ID	= p.Loan_ID
+ 10  JOIN   Customer c ON c.Customer_ID = l.Customer_ID
+ 11  WHERE  p.Late_Fee > 0
+ 12  AND    p.Payment_ID < 500001
+ 13  GROUP  BY c.Customer_ID, c.First_Name, c.Last_Name, l.Loan_ID, l.Loan_Amount
+ 14  ORDER  BY total_fees DESC, l.Loan_ID;
+
+CUSTOMER_ID FULL_NAME               LOAN_ID LOAN_AMOUNT LATE_PAYMENTS TOTAL_FEES LAST_LATE
+----------- -------------------- ---------- ----------- ------------- ---------- ----------
+          3 Sami Nassar                 303       20000             2        125 2026-11-28
+          2 Lina Khoury                 302        6000             2        100 2026-11-25
+          1 Omar Haddad                 301       12000             1         25 2026-11-12
+          4 Rana Saleh                  304        5000             1         15 2026-08-06
+
+4 rows selected.
+
+SQL> SET ECHO OFF
+
+===== LOADING THE EXTRA ROWS =====
+
+PL/SQL procedure successfully completed.
+
+
+TABLE_NAME                       NUM_ROWS     BLOCKS
+------------------------------ ---------- ----------
+CUSTOMER                             2008         28
+LOAN                                 2008         13
+LOAN_PAYMENT                        50014        370
+
+3 rows selected.
+
+
+===== Q9: PLAN BEFORE THE INDEX =====
+SQL> EXPLAIN PLAN SET STATEMENT_ID = 'Q9_BEFORE' FOR
+  2  SELECT p.Payment_ID, p.Loan_ID,
+  3  	    TO_CHAR(p.Payment_Date, 'YYYY-MM-DD') AS paid_on, p.Payment_Amount,
+  4  	    p.Remaining_Balance, p.Payment_Status, p.Late_Fee
+  5  FROM   Loan_Payment p
+  6  WHERE  p.Customer_ID = 3
+  7  ORDER  BY p.Payment_Date;
+
+Explained.
+
+SQL> 
+SQL> SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY(NULL, 'Q9_BEFORE', 'TYPICAL'));
+
+PLAN_TABLE_OUTPUT
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+Plan hash value: 58031179
+
+-----------------------------------------------------------------------------------
+| Id  | Operation          | Name         | Rows  | Bytes | Cost (%CPU)| Time     |
+-----------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT   |              |    25 |   925 |   103   (1)| 00:00:02 |
+|   1 |  SORT ORDER BY     |              |    25 |   925 |   103   (1)| 00:00:02 |
+|*  2 |   TABLE ACCESS FULL| LOAN_PAYMENT |    25 |   925 |   102   (0)| 00:00:02 |
+-----------------------------------------------------------------------------------
+
+Predicate Information (identified by operation id):
+---------------------------------------------------
+
+   2 - filter("P"."CUSTOMER_ID"=3)
+
+14 rows selected.
+
+SQL> SET ECHO OFF
+SQL> SELECT p.Payment_ID, p.Loan_ID,
+  2  	    TO_CHAR(p.Payment_Date, 'YYYY-MM-DD') AS paid_on, p.Payment_Amount,
+  3  	    p.Remaining_Balance, p.Payment_Status, p.Late_Fee
+  4  FROM   Loan_Payment p
+  5  WHERE  p.Customer_ID = 3
+  6  ORDER  BY p.Payment_Date;
+
+PAYMENT_ID    LOAN_ID PAID_ON    PAYMENT_AMOUNT REMAINING_BALANCE PAYMENT_ST   LATE_FEE
+---------- ---------- ---------- -------------- ----------------- ---------- ----------
+       407        303 2026-08-14            800             19200 PAID
+       408        303 2026-09-20            800             18400 LATE               50
+       409        303 2026-10-15            800             17600 PAID                0
+       410        303 2026-11-28            800             16800 LATE               75
+
+4 rows selected.
+
+SQL> SET ECHO OFF
+Connected.
+
+System altered.
+
+Connected.
+
+===== Q9: REAL READS BEFORE THE INDEX =====
+
+4 rows selected.
+
+
+Statistics
+----------------------------------------------------------
+          0  recursive calls
+          0  db block gets
+        373  consistent gets
+        371  physical reads
+          0  redo size
+       1152  bytes sent via SQL*Net to client
+        519  bytes received via SQL*Net from client
+          2  SQL*Net roundtrips to/from client
+          1  sorts (memory)
+          0  sorts (disk)
+          4  rows processed
+
+
+===== Q9: THE INDEX, AND THE PLAN AFTER IT =====
+SQL> CREATE INDEX ix_payment_customer ON Loan_Payment (Customer_ID, Payment_Date);
+
+Index created.
+
+SQL> 
+SQL> EXPLAIN PLAN SET STATEMENT_ID = 'Q9_AFTER' FOR
+  2  SELECT p.Payment_ID, p.Loan_ID,
+  3  	    TO_CHAR(p.Payment_Date, 'YYYY-MM-DD') AS paid_on, p.Payment_Amount,
+  4  	    p.Remaining_Balance, p.Payment_Status, p.Late_Fee
+  5  FROM   Loan_Payment p
+  6  WHERE  p.Customer_ID = 3
+  7  ORDER  BY p.Payment_Date;
+
+Explained.
+
+SQL> 
+SQL> SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY(NULL, 'Q9_AFTER', 'TYPICAL'));
+
+PLAN_TABLE_OUTPUT
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+Plan hash value: 3779038609
+
+---------------------------------------------------------------------------------------------------
+| Id  | Operation                   | Name                | Rows  | Bytes | Cost (%CPU)| Time     |
+---------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT            |                     |    25 |   925 |    27   (0)| 00:00:01 |
+|   1 |  TABLE ACCESS BY INDEX ROWID| LOAN_PAYMENT        |    25 |   925 |    27   (0)| 00:00:01 |
+|*  2 |   INDEX RANGE SCAN          | IX_PAYMENT_CUSTOMER |    25 |       |     2   (0)| 00:00:01 |
+---------------------------------------------------------------------------------------------------
+
+Predicate Information (identified by operation id):
+---------------------------------------------------
+
+   2 - access("P"."CUSTOMER_ID"=3)
+
+14 rows selected.
+
+SQL> 
+SQL> SELECT p.Payment_ID, p.Loan_ID,
+  2  	    TO_CHAR(p.Payment_Date, 'YYYY-MM-DD') AS paid_on, p.Payment_Amount,
+  3  	    p.Remaining_Balance, p.Payment_Status, p.Late_Fee
+  4  FROM   Loan_Payment p
+  5  WHERE  p.Customer_ID = 3
+  6  ORDER  BY p.Payment_Date;
+
+PAYMENT_ID    LOAN_ID PAID_ON    PAYMENT_AMOUNT REMAINING_BALANCE PAYMENT_ST   LATE_FEE
+---------- ---------- ---------- -------------- ----------------- ---------- ----------
+       407        303 2026-08-14            800             19200 PAID
+       408        303 2026-09-20            800             18400 LATE               50
+       409        303 2026-10-15            800             17600 PAID                0
+       410        303 2026-11-28            800             16800 LATE               75
+
+4 rows selected.
+
+SQL> SET ECHO OFF
+Connected.
+
+System altered.
+
+Connected.
+
+===== Q9: REAL READS AFTER THE INDEX =====
+
+4 rows selected.
+
+
+Statistics
+----------------------------------------------------------
+          0  recursive calls
+          0  db block gets
+          5  consistent gets
+          9  physical reads
+          0  redo size
+       1152  bytes sent via SQL*Net to client
+        519  bytes received via SQL*Net from client
+          2  SQL*Net roundtrips to/from client
+          0  sorts (memory)
+          0  sorts (disk)
+          4  rows processed
+
+
+===== Q10: PLAN BEFORE THE INDEXES =====
+SQL> EXPLAIN PLAN SET STATEMENT_ID = 'Q10_BEFORE' FOR
+  2  SELECT c.Customer_ID,
+  3  	    c.First_Name || ' ' || c.Last_Name AS full_name,
+  4  	    l.Loan_ID,
+  5  	    l.Loan_Amount,
+  6  	    COUNT(*)		AS late_payments,
+  7  	    SUM(p.Late_Fee)	AS total_fees,
+  8  	    MAX(p.Payment_Date) AS last_late
+  9  FROM   Loan_Payment p
+ 10  JOIN   Loan l     ON l.Loan_ID	= p.Loan_ID
+ 11  JOIN   Customer c ON c.Customer_ID = l.Customer_ID
+ 12  WHERE  p.Late_Fee > 0
+ 13  GROUP  BY c.Customer_ID, c.First_Name, c.Last_Name, l.Loan_ID, l.Loan_Amount
+ 14  ORDER  BY total_fees DESC, l.Loan_ID;
+
+Explained.
+
+SQL> 
+SQL> SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY(NULL, 'Q10_BEFORE', 'TYPICAL'));
+
+PLAN_TABLE_OUTPUT
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+Plan hash value: 4277625925
+
+--------------------------------------------------------------------------------------
+| Id  | Operation             | Name         | Rows  | Bytes | Cost (%CPU)| Time     |
+--------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT      |              |  2256 |   123K|   120   (4)| 00:00:02 |
+|   1 |  SORT ORDER BY        |              |  2256 |   123K|   120   (4)| 00:00:02 |
+|   2 |   HASH GROUP BY       |              |  2256 |   123K|   120   (4)| 00:00:02 |
+|*  3 |    HASH JOIN          |              |  2256 |   123K|   118   (2)| 00:00:02 |
+|   4 |     TABLE ACCESS FULL | CUSTOMER     |  2008 | 54216 |     9   (0)| 00:00:01 |
+|*  5 |     HASH JOIN         |              |  2256 | 65424 |   108   (1)| 00:00:02 |
+|   6 |      TABLE ACCESS FULL| LOAN         |  2008 | 28112 |     5   (0)| 00:00:01 |
+|*  7 |      TABLE ACCESS FULL| LOAN_PAYMENT |  2256 | 33840 |   103   (1)| 00:00:02 |
+--------------------------------------------------------------------------------------
+
+Predicate Information (identified by operation id):
+---------------------------------------------------
+
+   3 - access("C"."CUSTOMER_ID"="L"."CUSTOMER_ID")
+   5 - access("L"."LOAN_ID"="P"."LOAN_ID")
+   7 - filter("P"."LATE_FEE">0)
+
+21 rows selected.
+
+SQL> SET ECHO OFF
+Connected.
+
+System altered.
+
+Connected.
+
+===== Q10: REAL READS BEFORE THE INDEXES =====
+
+2004 rows selected.
+
+
+Statistics
+----------------------------------------------------------
+         15  recursive calls
+          0  db block gets
+        422  consistent gets
+        415  physical reads
+          0  redo size
+     112096  bytes sent via SQL*Net to client
+       1982  bytes received via SQL*Net from client
+        135  SQL*Net roundtrips to/from client
+          1  sorts (memory)
+          0  sorts (disk)
+       2004  rows processed
+
+
+===== Q10: THE COVERING INDEXES, AND THE PLAN AFTER THEM =====
+SQL> CREATE INDEX ix_payment_late  ON Loan_Payment (Late_Fee, Loan_ID, Payment_Date);
+
+Index created.
+
+SQL> CREATE INDEX ix_loan_report   ON Loan (Loan_ID, Customer_ID, Loan_Amount);
+
+Index created.
+
+SQL> CREATE INDEX ix_customer_name ON Customer (Customer_ID, First_Name, Last_Name);
+
+Index created.
+
+SQL> 
+SQL> EXPLAIN PLAN SET STATEMENT_ID = 'Q10_AFTER' FOR
+  2  SELECT c.Customer_ID,
+  3  	    c.First_Name || ' ' || c.Last_Name AS full_name,
+  4  	    l.Loan_ID,
+  5  	    l.Loan_Amount,
+  6  	    COUNT(*)		AS late_payments,
+  7  	    SUM(p.Late_Fee)	AS total_fees,
+  8  	    MAX(p.Payment_Date) AS last_late
+  9  FROM   Loan_Payment p
+ 10  JOIN   Loan l     ON l.Loan_ID	= p.Loan_ID
+ 11  JOIN   Customer c ON c.Customer_ID = l.Customer_ID
+ 12  WHERE  p.Late_Fee > 0
+ 13  GROUP  BY c.Customer_ID, c.First_Name, c.Last_Name, l.Loan_ID, l.Loan_Amount
+ 14  ORDER  BY total_fees DESC, l.Loan_ID;
+
+Explained.
+
+SQL> 
+SQL> SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY(NULL, 'Q10_AFTER', 'TYPICAL'));
+
+PLAN_TABLE_OUTPUT
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+Plan hash value: 2109051478
+
+---------------------------------------------------------------------------------------------
+| Id  | Operation                | Name             | Rows  | Bytes | Cost (%CPU)| Time     |
+---------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT         |                  |  2256 |   123K|    21  (15)| 00:00:01 |
+|   1 |  SORT ORDER BY           |                  |  2256 |   123K|    21  (15)| 00:00:01 |
+|   2 |   HASH GROUP BY          |                  |  2256 |   123K|    21  (15)| 00:00:01 |
+|*  3 |    HASH JOIN             |                  |  2256 |   123K|    19   (6)| 00:00:01 |
+|   4 |     INDEX FAST FULL SCAN | IX_CUSTOMER_NAME |  2008 | 54216 |     5   (0)| 00:00:01 |
+|*  5 |     HASH JOIN            |                  |  2256 | 65424 |    14   (8)| 00:00:01 |
+|   6 |      INDEX FAST FULL SCAN| IX_LOAN_REPORT   |  2008 | 28112 |     4   (0)| 00:00:01 |
+|*  7 |      INDEX RANGE SCAN    | IX_PAYMENT_LATE  |  2256 | 33840 |     9   (0)| 00:00:01 |
+---------------------------------------------------------------------------------------------
+
+Predicate Information (identified by operation id):
+---------------------------------------------------
+
+   3 - access("C"."CUSTOMER_ID"="L"."CUSTOMER_ID")
+   5 - access("L"."LOAN_ID"="P"."LOAN_ID")
+   7 - access("P"."LATE_FEE">0 AND "P"."LATE_FEE" IS NOT NULL)
+
+21 rows selected.
+
+SQL> SET ECHO OFF
+Connected.
+
+System altered.
+
+Connected.
+
+===== Q10: REAL READS AFTER THE INDEXES =====
+
+2004 rows selected.
+
+
+Statistics
+----------------------------------------------------------
+         15  recursive calls
+          0  db block gets
+         43  consistent gets
+         39  physical reads
+          0  redo size
+     112096  bytes sent via SQL*Net to client
+       1982  bytes received via SQL*Net from client
+        135  SQL*Net roundtrips to/from client
+          1  sorts (memory)
+          0  sorts (disk)
+       2004  rows processed
+
+
+===== REMOVING THE EXTRA ROWS =====
+
+PL/SQL procedure successfully completed.
+
+
+TABLE_NAME    ROW_COUNT
+------------ ----------
+Customer              8
+Loan                  8
+Loan_Payment         14
+
+3 rows selected.
+
+
+OBJECT_NAME               STATUS
+------------------------- --------
+TRG_ACCOUNT_AUDIT         ENABLED
+TRG_CHECK_CARD            ENABLED
+TRG_LOAN_PAYMENT          ENABLED
+TRG_V_LOAN_PAYMENTS       ENABLED
+
+4 rows selected.
+
+
+OBJECT_NAME               OBJECT_TYPE         STATUS
+------------------------- ------------------- -------
+JSON_DATE                 FUNCTION            VALID
+JSON_NUMBER               FUNCTION            VALID
+JSON_TEXT                 FUNCTION            VALID
+NET_BALANCE               FUNCTION            VALID
+TRANSFER_MONEY            PROCEDURE           VALID
+TRG_ACCOUNT_AUDIT         TRIGGER             VALID
+TRG_CHECK_CARD            TRIGGER             VALID
+TRG_LOAN_PAYMENT          TRIGGER             VALID
+TRG_V_LOAN_PAYMENTS       TRIGGER             VALID
+V_LOAN_PAYMENTS           VIEW                VALID
+
+10 rows selected.
+
+
+INDEX_NAME                     TABLE_NAME                     STATUS
+------------------------------ ------------------------------ --------
+IX_CUSTOMER_NAME               CUSTOMER                       VALID
+IX_LOAN_REPORT                 LOAN                           VALID
+IX_PAYMENT_CUSTOMER            LOAN_PAYMENT                   VALID
+IX_PAYMENT_LATE                LOAN_PAYMENT                   VALID
+
+4 rows selected.
+

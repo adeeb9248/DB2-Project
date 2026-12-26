@@ -1,0 +1,52 @@
+alert_xe.log:
+Sat Dec 26 19:42:29 2026
+ORA-00060: Deadlock detected. More info in file C:\ORACLEXE\APP\ORACLE\diag\rdbms\xe\xe\trace\xe_ora_45540.trc.
+
+xe_ora_45540.trc:
+[Transaction Deadlock]
+ 
+The following deadlock is not an ORACLE error. It is a
+deadlock due to user error in the design of an application
+or from issuing incorrect ad-hoc SQL. The following
+information may aid in determining the deadlock:
+ 
+Deadlock graph:
+                       ---------Blocker(s)--------  ---------Waiter(s)---------
+Resource Name          process session holds waits  process session holds waits
+TX-000a0021-000001f8        30      92     X             32     122           X
+TX-00070002-00000174        32     122     X             30      92           X
+ 
+session 92: DID 0001-001E-0000001E	session 122: DID 0001-0020-00000001 
+session 122: DID 0001-0020-00000001	session 92: DID 0001-001E-0000001E 
+ 
+Rows waited on:
+  Session 92: obj - rowid = 00004E9F - AAAE6fAAFAAAAC7AAB
+  (dictionary objn - 20127, file - 5, block - 187, slot - 1)
+  Session 122: obj - rowid = 00004E9F - AAAE6fAAFAAAAC7AAA
+  (dictionary objn - 20127, file - 5, block - 187, slot - 0)
+ 
+----- Information for the OTHER waiting sessions -----
+Session 122:
+  sid: 122 ser: 1 audsid: 170115 user: 50/HOMEWORKU
+    flags: (0x41) USR/- flags_idl: (0x1) BSY/-/-/-/-/-
+    flags2: (0x40009) -/-/INC
+  pid: 32 O/S info: user: SYSTEM, term: D1AB, ospid: 776
+    image: ORACLE.EXE (SHAD)
+  client details:
+    O/S info: user: D1AB\d1Ab, term: D1AB, ospid: 34772:42260
+    machine: WORKGROUP\D1AB program: sqlplus.exe
+    application name: SQL*Plus, hash value=3669949024
+  current SQL:
+  UPDATE Account SET Balance = Balance + 300 WHERE Account_ID = 101
+ 
+----- End of information for the OTHER waiting sessions -----
+ 
+Information for THIS session:
+ 
+----- Current SQL Statement for this session (sql_id=581gu4fc700mw) -----
+UPDATE Account SET Balance = Balance + 500 WHERE Account_ID = 102
+===================================================
+PROCESS STATE
+-------------
+Process global information:
+     process: 0x00007FFBB4B82420, call: 0x00007FFBB426BEC0, xact: 0x00007FFBB1499B18, curses: 0x00007FFBB4154BC0, usrses: 0x00007FFBB4154BC0

@@ -1,0 +1,316 @@
+SQL> GRANT CREATE TRIGGER, CREATE PROCEDURE, CREATE SEQUENCE TO homeworku;
+
+Grant succeeded.
+
+SQL> SET ECHO OFF
+Connected.
+USER is "HOMEWORKU"
+
+PL/SQL procedure successfully completed.
+
+
+===== Q6: AUDIT LOG =====
+SQL> 
+SQL> CREATE TABLE Audit_Log (
+  2    Audit_ID        NUMBER(12)     CONSTRAINT pk_audit_log PRIMARY KEY,
+  3    Table_Name      VARCHAR2(30)   NOT NULL,
+  4    Record_ID       VARCHAR2(50)   NOT NULL,
+  5    Operation_Type  VARCHAR2(6)    NOT NULL
+  6  	 CONSTRAINT ck_audit_operation
+  7  	 CHECK (Operation_Type IN ('INSERT', 'UPDATE', 'DELETE')),
+  8    Old_Values      CLOB,
+  9    New_Values      CLOB,
+ 10    Changed_At      TIMESTAMP      DEFAULT SYSTIMESTAMP NOT NULL,
+ 11    DB_User	       VARCHAR2(30)   NOT NULL,
+ 12    OS_User	       VARCHAR2(255)
+ 13  );
+
+Table created.
+
+SQL> 
+SQL> CREATE SEQUENCE seq_audit_log;
+
+Sequence created.
+
+SQL> 
+SQL> CREATE OR REPLACE FUNCTION json_text (p_value IN VARCHAR2) RETURN VARCHAR2 IS
+  2    v VARCHAR2(4000);
+  3  BEGIN
+  4    IF p_value IS NULL THEN
+  5  	 RETURN 'null';
+  6    END IF;
+  7    v := REPLACE(p_value, '\', '\\');     -- the backslash must come first
+  8    v := REPLACE(v, '"', '\"');
+  9    v := REPLACE(v, CHR(10), '\n');
+ 10    v := REPLACE(v, CHR(13), '\r');
+ 11    v := REPLACE(v, CHR(9),	'\t');
+ 12    v := REGEXP_REPLACE(v, '[[:cntrl:]]', ' ');
+ 13    RETURN '"' || v || '"';
+ 14  END;
+ 15  /
+
+Function created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> CREATE OR REPLACE FUNCTION json_number (p_value IN NUMBER) RETURN VARCHAR2 IS
+  2    v VARCHAR2(60);
+  3  BEGIN
+  4    IF p_value IS NULL THEN
+  5  	 RETURN 'null';
+  6    END IF;
+  7    v := TO_CHAR(p_value, 'TM9', 'NLS_NUMERIC_CHARACTERS = ''.,''');
+  8    -- Oracle writes .5 but JSON needs 0.5
+  9    RETURN REGEXP_REPLACE(v, '^(-?)\.', '\10.');
+ 10  END;
+ 11  /
+
+Function created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> CREATE OR REPLACE FUNCTION json_date (p_value IN DATE) RETURN VARCHAR2 IS
+  2  BEGIN
+  3    IF p_value IS NULL THEN
+  4  	 RETURN 'null';
+  5    END IF;
+  6    RETURN '"' || TO_CHAR(p_value, 'YYYY-MM-DD"T"HH24:MI:SS') || '"';
+  7  END;
+  8  /
+
+Function created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> CREATE OR REPLACE TRIGGER trg_account_audit
+  2  AFTER INSERT OR UPDATE OR DELETE ON Account
+  3  FOR EACH ROW
+  4  DECLARE
+  5    v_operation  Audit_Log.Operation_Type%TYPE;
+  6    v_old	    VARCHAR2(4000);
+  7    v_new	    VARCHAR2(4000);
+  8  BEGIN
+  9    IF INSERTING THEN
+ 10  	 v_operation := 'INSERT';
+ 11    ELSIF UPDATING THEN
+ 12  	 v_operation := 'UPDATE';
+ 13    ELSE
+ 14  	 v_operation := 'DELETE';
+ 15    END IF;
+ 16  
+ 17    IF UPDATING OR DELETING THEN
+ 18  	 v_old := '{"Account_ID":'	|| json_number(:OLD.Account_ID)
+ 19  	       || ',"Account_Number":'	|| json_text(:OLD.Account_Number)
+ 20  	       || ',"Account_Type":'	|| json_text(:OLD.Account_Type)
+ 21  	       || ',"Balance":' 	|| json_number(:OLD.Balance)
+ 22  	       || ',"Opening_Date":'	|| json_date(:OLD.Opening_Date)
+ 23  	       || ',"Branch_ID":'	|| json_number(:OLD.Branch_ID) || '}';
+ 24    END IF;
+ 25  
+ 26    IF INSERTING OR UPDATING THEN
+ 27  	 v_new := '{"Account_ID":'	|| json_number(:NEW.Account_ID)
+ 28  	       || ',"Account_Number":'	|| json_text(:NEW.Account_Number)
+ 29  	       || ',"Account_Type":'	|| json_text(:NEW.Account_Type)
+ 30  	       || ',"Balance":' 	|| json_number(:NEW.Balance)
+ 31  	       || ',"Opening_Date":'	|| json_date(:NEW.Opening_Date)
+ 32  	       || ',"Branch_ID":'	|| json_number(:NEW.Branch_ID) || '}';
+ 33    END IF;
+ 34  
+ 35    INSERT INTO Audit_Log (Audit_ID, Table_Name, Record_ID, Operation_Type,
+ 36  			      Old_Values, New_Values, Changed_At, DB_User, OS_User)
+ 37    VALUES (seq_audit_log.NEXTVAL, 'ACCOUNT',
+ 38  	       TO_CHAR(NVL(:NEW.Account_ID, :OLD.Account_ID)), v_operation,
+ 39  	       v_old, v_new, SYSTIMESTAMP,
+ 40  	       SYS_CONTEXT('USERENV', 'SESSION_USER'),
+ 41  	       SYS_CONTEXT('USERENV', 'OS_USER'));
+ 42  END;
+ 43  /
+
+Trigger created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> /* Test: one operation of each type on a temporary account */
+SQL> INSERT INTO Account VALUES (198, 'ACC-"198"', 'CHECKING', 1000.50, DATE '2026-12-01', 1);
+
+1 row created.
+
+SQL> UPDATE Account SET Balance = 900.25 WHERE Account_ID = 198;
+
+1 row updated.
+
+SQL> DELETE FROM Account WHERE Account_ID = 198;
+
+1 row deleted.
+
+SQL> COMMIT;
+
+Commit complete.
+
+SQL> 
+SQL> /* A change that is rolled back must not stay in the log */
+SQL> UPDATE Account SET Balance = Balance + 1 WHERE Account_ID = 101;
+
+1 row updated.
+
+SQL> ROLLBACK;
+
+Rollback complete.
+
+SQL> 
+SQL> COLUMN table_name	   FORMAT A10
+SQL> COLUMN record_id	   FORMAT A9
+SQL> COLUMN operation_type FORMAT A9 HEADING OPERATION
+SQL> COLUMN changed_at	   FORMAT A19
+SQL> COLUMN db_user	   FORMAT A10
+SQL> COLUMN os_user	   FORMAT A25
+SQL> SELECT Audit_ID, Table_Name, Record_ID, Operation_Type,
+  2  	    TO_CHAR(Changed_At, 'YYYY-MM-DD HH24:MI:SS') AS changed_at,
+  3  	    DB_User, OS_User
+  4  FROM   Audit_Log
+  5  ORDER  BY Audit_ID;
+
+  AUDIT_ID TABLE_NAME RECORD_ID OPERATION CHANGED_AT          DB_USER    OS_USER
+---------- ---------- --------- --------- ------------------- ---------- -------------------------
+         1 ACCOUNT    198       INSERT    2026-12-26 19:41:46 HOMEWORKU  D1AB\d1Ab
+         2 ACCOUNT    198       UPDATE    2026-12-26 19:41:46 HOMEWORKU  D1AB\d1Ab
+         3 ACCOUNT    198       DELETE    2026-12-26 19:41:46 HOMEWORKU  D1AB\d1Ab
+
+SQL> 
+SQL> COLUMN old_values FORMAT A70 WORD_WRAPPED
+SQL> COLUMN new_values FORMAT A70 WORD_WRAPPED
+SQL> SELECT Operation_Type, Old_Values, New_Values
+  2  FROM   Audit_Log
+  3  ORDER  BY Audit_ID;
+
+OPERATION OLD_VALUES                                                             NEW_VALUES
+--------- ---------------------------------------------------------------------- ----------------------------------------------------------------------
+INSERT                                                                           {"Account_ID":198,"Account_Number":"ACC-\"198\"","Account_Type":"CHECK
+                                                                                 ING","Balance":1000.5,"Opening_Date":"2026-12-01T00:00:00","Branch_ID"
+                                                                                 :1}
+
+UPDATE    {"Account_ID":198,"Account_Number":"ACC-\"198\"","Account_Type":"CHECK {"Account_ID":198,"Account_Number":"ACC-\"198\"","Account_Type":"CHECK
+          ING","Balance":1000.5,"Opening_Date":"2026-12-01T00:00:00","Branch_ID" ING","Balance":900.25,"Opening_Date":"2026-12-01T00:00:00","Branch_ID"
+          :1}                                                                    :1}
+
+DELETE    {"Account_ID":198,"Account_Number":"ACC-\"198\"","Account_Type":"CHECK
+          ING","Balance":900.25,"Opening_Date":"2026-12-01T00:00:00","Branch_ID"
+          :1}
+
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q7: BALANCE INCREASES ABOVE 10,000 =====
+SQL> 
+SQL> UPDATE Account SET Balance = Balance + 15000    WHERE Account_ID = 110;
+
+1 row updated.
+
+SQL> UPDATE Account SET Balance = Balance + 12500.75 WHERE Account_ID = 109;
+
+1 row updated.
+
+SQL> UPDATE Account SET Balance = Balance + 10000    WHERE Account_ID = 106;
+
+1 row updated.
+
+SQL> UPDATE Account SET Balance = Balance + 500      WHERE Account_ID = 101;
+
+1 row updated.
+
+SQL> COMMIT;
+
+Commit complete.
+
+SQL> 
+SQL> /* Take the test amounts back */
+SQL> UPDATE Account SET Balance = Balance - 15000    WHERE Account_ID = 110;
+
+1 row updated.
+
+SQL> UPDATE Account SET Balance = Balance - 12500.75 WHERE Account_ID = 109;
+
+1 row updated.
+
+SQL> UPDATE Account SET Balance = Balance - 10000    WHERE Account_ID = 106;
+
+1 row updated.
+
+SQL> UPDATE Account SET Balance = Balance - 500      WHERE Account_ID = 101;
+
+1 row updated.
+
+SQL> COMMIT;
+
+Commit complete.
+
+SQL> 
+SQL> COLUMN account_id FORMAT A10
+SQL> SELECT Audit_ID, Account_ID, old_balance, new_balance,
+  2  	    new_balance - old_balance AS increase, changed_at, DB_User
+  3  FROM  (SELECT Audit_ID,
+  4  		   Record_ID AS account_id,
+  5  		   TO_NUMBER(TO_CHAR(REGEXP_SUBSTR(Old_Values,
+  6  		     '"Balance":(-?[0-9.]+)', 1, 1, NULL, 1)),
+  7  		     '999999999999D99', 'NLS_NUMERIC_CHARACTERS = ''.,''') AS old_balance,
+  8  		   TO_NUMBER(TO_CHAR(REGEXP_SUBSTR(New_Values,
+  9  		     '"Balance":(-?[0-9.]+)', 1, 1, NULL, 1)),
+ 10  		     '999999999999D99', 'NLS_NUMERIC_CHARACTERS = ''.,''') AS new_balance,
+ 11  		   TO_CHAR(Changed_At, 'YYYY-MM-DD HH24:MI:SS') AS changed_at,
+ 12  		   DB_User
+ 13  	    FROM   Audit_Log
+ 14  	    WHERE  Table_Name = 'ACCOUNT'
+ 15  	    AND    Operation_Type = 'UPDATE')
+ 16  WHERE  new_balance - old_balance > 10000
+ 17  ORDER  BY Audit_ID;
+
+  AUDIT_ID ACCOUNT_ID OLD_BALANCE NEW_BALANCE   INCREASE CHANGED_AT          DB_USER
+---------- ---------- ----------- ----------- ---------- ------------------- ----------
+         5 110              33000       48000      15000 2026-12-26 19:41:46 HOMEWORKU
+         6 109               1300    13800.75   12500.75 2026-12-26 19:41:46 HOMEWORKU
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q8: BITMAP INDEX CANDIDATES =====
+SQL> 
+SQL> COLUMN table_name	FORMAT A14
+SQL> COLUMN column_name FORMAT A18
+SQL> 	       SELECT 'Transaction' AS table_name, 'Transaction_Type' AS column_name,
+  2  		      COUNT(DISTINCT Transaction_Type) AS distinct_values, COUNT(*) AS row_count FROM Transaction
+  3  UNION ALL SELECT 'Loan_Payment', 'Payment_Status',  COUNT(DISTINCT Payment_Status),  COUNT(*) FROM Loan_Payment
+  4  UNION ALL SELECT 'Loan',	      'Approval_Status', COUNT(DISTINCT Approval_Status), COUNT(*) FROM Loan
+  5  UNION ALL SELECT 'Card',	      'Card_Status',	 COUNT(DISTINCT Card_Status),	  COUNT(*) FROM Card
+  6  UNION ALL SELECT 'Card',	      'Card_Type',	 COUNT(DISTINCT Card_Type),	  COUNT(*) FROM Card
+  7  UNION ALL SELECT 'Account',      'Account_Type',	 COUNT(DISTINCT Account_Type),	  COUNT(*) FROM Account
+  8  UNION ALL SELECT 'Account',      'Branch_ID',	 COUNT(DISTINCT Branch_ID),	  COUNT(*) FROM Account;
+
+TABLE_NAME     COLUMN_NAME        DISTINCT_VALUES  ROW_COUNT
+-------------- ------------------ --------------- ----------
+Transaction    Transaction_Type                 3         31
+Loan_Payment   Payment_Status                   2         14
+Loan           Approval_Status                  3          8
+Card           Card_Status                      3          8
+Card           Card_Type                        2          8
+Account        Account_Type                     3         10
+Account        Branch_ID                        3         10
+
+7 rows selected.
+
+SQL> 
+SQL> /* EXPECT ORA-00439 on XE */
+SQL> WHENEVER SQLERROR CONTINUE
+SQL> CREATE BITMAP INDEX bix_transaction_type ON Transaction (Transaction_Type);
+CREATE BITMAP INDEX bix_transaction_type ON Transaction (Transaction_Type)
+*
+ERROR at line 1:
+ORA-00439: feature not enabled: Bit-mapped indexes
+
+
+SQL> 
+SQL> SET ECHO OFF

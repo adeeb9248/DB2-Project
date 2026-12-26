@@ -1,0 +1,901 @@
+USER is "HOMEWORKU"
+
+===== Q1: FUNCTION net_balance =====
+SQL> 
+SQL> CREATE OR REPLACE FUNCTION net_balance (p_customer_id IN NUMBER)
+  2  RETURN NUMBER
+  3  IS
+  4    v_exists   NUMBER;
+  5    v_accounts NUMBER;
+  6    v_loans	  NUMBER;
+  7    v_paid	  NUMBER;
+  8  BEGIN
+  9    SELECT COUNT(*) INTO v_exists
+ 10    FROM   Customer
+ 11    WHERE  Customer_ID = p_customer_id;
+ 12  
+ 13    IF v_exists = 0 THEN
+ 14  	 RAISE_APPLICATION_ERROR(-20001, 'Customer ' || p_customer_id || ' does not exist');
+ 15    END IF;
+ 16  
+ 17    -- The customer's share of every account
+ 18    SELECT NVL(SUM(a.Balance * ca.Ownership_Share), 0) INTO v_accounts
+ 19    FROM   Customer_Account ca
+ 20    JOIN   Account a ON a.Account_ID = ca.Account_ID
+ 21    WHERE  ca.Customer_ID = p_customer_id;
+ 22  
+ 23    -- Approved loans, and what was paid on them so far
+ 24    SELECT NVL(SUM(Loan_Amount), 0) INTO v_loans
+ 25    FROM   Loan
+ 26    WHERE  Customer_ID = p_customer_id
+ 27    AND    Approval_Status = 'APPROVED';
+ 28  
+ 29    SELECT NVL(SUM(p.Payment_Amount), 0) INTO v_paid
+ 30    FROM   Loan_Payment p
+ 31    JOIN   Loan l ON l.Loan_ID = p.Loan_ID
+ 32    WHERE  l.Customer_ID = p_customer_id
+ 33    AND    l.Approval_Status = 'APPROVED';
+ 34  
+ 35    RETURN ROUND(v_accounts - (v_loans - v_paid), 2);
+ 36  END;
+ 37  /
+
+Function created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> /* Test 1. The query the question asks for */
+SQL> SELECT Customer_ID,
+  2  	    First_Name || ' ' || Last_Name AS customer_name,
+  3  	    net_balance(Customer_ID)	   AS net_balance
+  4  FROM   Customer
+  5  ORDER  BY Customer_ID;
+
+CUSTOMER_ID CUSTOMER_NAME    NET_BALANCE
+----------- ---------------- -----------
+          1 Omar Haddad             8970
+          2 Lina Khoury             5380
+          3 Sami Nassar             3700
+          4 Rana Saleh              2800
+          5 Fadi Aswad              4800
+          6 Hala Mansour           18775
+          7 Karim Darwish          11150
+          8 Nour Shami              7900
+
+8 rows selected.
+
+SQL> 
+SQL> /* Test 2. The same result without the function. EXPECT difference = 0 */
+SQL> SELECT c.Customer_ID, a.in_accounts, NVL(l.unpaid, 0) AS unpaid_loans,
+  2  	    net_balance(c.Customer_ID) AS net_balance,
+  3  	    net_balance(c.Customer_ID) - (a.in_accounts - NVL(l.unpaid, 0)) AS difference
+  4  FROM   Customer c
+  5  JOIN  (SELECT ca.Customer_ID, SUM(x.Balance * ca.Ownership_Share) AS in_accounts
+  6  	    FROM   Customer_Account ca JOIN Account x ON x.Account_ID = ca.Account_ID
+  7  	    GROUP  BY ca.Customer_ID) a ON a.Customer_ID = c.Customer_ID
+  8  LEFT   JOIN
+  9  	   (SELECT n.Customer_ID,
+ 10  		   SUM(n.Loan_Amount - (SELECT NVL(SUM(p.Payment_Amount), 0)
+ 11  					FROM   Loan_Payment p
+ 12  					WHERE  p.Loan_ID = n.Loan_ID)) AS unpaid
+ 13  	    FROM   Loan n WHERE n.Approval_Status = 'APPROVED'
+ 14  	    GROUP  BY n.Customer_ID) l ON l.Customer_ID = c.Customer_ID
+ 15  ORDER  BY c.Customer_ID;
+
+CUSTOMER_ID IN_ACCOUNTS UNPAID_LOANS NET_BALANCE DIFFERENCE
+----------- ----------- ------------ ----------- ----------
+          1       17970         9000        8970          0
+          2        9880         4500        5380          0
+          3       20500        16800        3700          0
+          4        2800            0        2800          0
+          5       13800         9000        4800          0
+          6       18775            0       18775          0
+          7       11150            0       11150          0
+          8        7900            0        7900          0
+
+8 rows selected.
+
+SQL> 
+SQL> WHENEVER SQLERROR CONTINUE
+SQL> /* Test 3. EXPECT ORA-20001, customer 999 does not exist */
+SQL> SELECT net_balance(999) FROM dual;
+SELECT net_balance(999) FROM dual
+       *
+ERROR at line 1:
+ORA-20001: Customer 999 does not exist
+ORA-06512: at "HOMEWORKU.NET_BALANCE", line 14
+
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q2: PROCEDURE transfer_money =====
+SQL> 
+SQL> /* IDs in the test data end at 529. ORA-00955 on a second run is harmless. */
+SQL> CREATE SEQUENCE seq_transaction START WITH 1000;
+
+Sequence created.
+
+SQL> 
+SQL> CREATE OR REPLACE PROCEDURE transfer_money (
+  2    p_sender   IN NUMBER,
+  3    p_receiver IN NUMBER,
+  4    p_amount   IN NUMBER,
+  5    p_card_id  IN NUMBER DEFAULT NULL)
+  6  IS
+  7    v_balance  Account.Balance%TYPE;
+  8    v_receiver Account.Account_ID%TYPE;
+  9  BEGIN
+ 10    -- 1. The amount is valid
+ 11    IF p_amount IS NULL OR p_amount <= 0 OR p_amount <> ROUND(p_amount, 2) THEN
+ 12  	 RAISE_APPLICATION_ERROR(-20011,
+ 13  	   'The amount must be above 0, with at most 2 decimals');
+ 14    END IF;
+ 15  
+ 16    -- 2. The two accounts are different
+ 17    IF p_sender = p_receiver THEN
+ 18  	 RAISE_APPLICATION_ERROR(-20012, 'Sender and receiver are the same account');
+ 19    END IF;
+ 20  
+ 21    -- 3. Lock the sender, check that it exists and has enough balance
+ 22    BEGIN
+ 23  	 SELECT Balance INTO v_balance
+ 24  	 FROM	Account
+ 25  	 WHERE	Account_ID = p_sender
+ 26  	 FOR UPDATE;
+ 27    EXCEPTION
+ 28  	 WHEN NO_DATA_FOUND THEN
+ 29  	   RAISE_APPLICATION_ERROR(-20013, 'Sender account does not exist');
+ 30    END;
+ 31  
+ 32    IF v_balance < p_amount THEN
+ 33  	 RAISE_APPLICATION_ERROR(-20014, 'Not enough balance in the sender account');
+ 34    END IF;
+ 35  
+ 36    -- 4. The receiver exists. The lock keeps it from being deleted meanwhile
+ 37    BEGIN
+ 38  	 SELECT Account_ID INTO v_receiver
+ 39  	 FROM	Account
+ 40  	 WHERE	Account_ID = p_receiver
+ 41  	 FOR UPDATE;
+ 42    EXCEPTION
+ 43  	 WHEN NO_DATA_FOUND THEN
+ 44  	   RAISE_APPLICATION_ERROR(-20015, 'Receiver account does not exist');
+ 45    END;
+ 46  
+ 47    -- 5. Debit, credit, and record the movement
+ 48    UPDATE Account SET Balance = Balance - p_amount WHERE Account_ID = p_sender;
+ 49    UPDATE Account SET Balance = Balance + p_amount WHERE Account_ID = p_receiver;
+ 50  
+ 51    INSERT INTO Transaction (Transaction_ID, Transaction_Date, Transaction_Type,
+ 52  				Amount, Description, Sender_Account_ID,
+ 53  				Receiver_Account_ID, Card_ID)
+ 54    VALUES (seq_transaction.NEXTVAL, SYSDATE, 'TRANSFER',
+ 55  	       p_amount, 'Internal transfer', p_sender, p_receiver, p_card_id);
+ 56  
+ 57    COMMIT;
+ 58  EXCEPTION
+ 59    WHEN OTHERS THEN
+ 60  	 ROLLBACK;
+ 61  	 RAISE;
+ 62  END;
+ 63  /
+
+Procedure created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> /* Test 1. A valid transfer: before, transfer, after */
+SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID IN (101, 102) ORDER BY Account_ID;
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       101      14550
+       102       7600
+
+SQL> 
+SQL> EXECUTE transfer_money(101, 102, 500);
+
+PL/SQL procedure successfully completed.
+
+SQL> 
+SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID IN (101, 102) ORDER BY Account_ID;
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       101      14050
+       102       8100
+
+SQL> 
+SQL> SELECT Transaction_Type, Amount, Description, Sender_Account_ID, Receiver_Account_ID
+  2  FROM   Transaction
+  3  WHERE  Transaction_ID = (SELECT MAX(Transaction_ID) FROM Transaction);
+
+TRANSACTIO     AMOUNT DESCRIPTION          SENDER_ACCOUNT_ID RECEIVER_ACCOUNT_ID
+---------- ---------- -------------------- ----------------- -------------------
+TRANSFER          500 Internal transfer                  101                 102
+
+SQL> 
+SQL> /* Test 2A. EXPECT ORA-20011 */
+SQL> EXECUTE transfer_money(101, 102, -50);
+BEGIN transfer_money(101, 102, -50); END;
+
+*
+ERROR at line 1:
+ORA-20011: The amount must be above 0, with at most 2 decimals
+ORA-06512: at "HOMEWORKU.TRANSFER_MONEY", line 61
+ORA-06512: at line 1
+
+
+SQL> 
+SQL> /* Test 2B. EXPECT ORA-20011 */
+SQL> EXECUTE transfer_money(101, 102, 10.005);
+BEGIN transfer_money(101, 102, 10.005); END;
+
+*
+ERROR at line 1:
+ORA-20011: The amount must be above 0, with at most 2 decimals
+ORA-06512: at "HOMEWORKU.TRANSFER_MONEY", line 61
+ORA-06512: at line 1
+
+
+SQL> 
+SQL> /* Test 2C. EXPECT ORA-20012 */
+SQL> EXECUTE transfer_money(101, 101, 50);
+BEGIN transfer_money(101, 101, 50); END;
+
+*
+ERROR at line 1:
+ORA-20012: Sender and receiver are the same account
+ORA-06512: at "HOMEWORKU.TRANSFER_MONEY", line 61
+ORA-06512: at line 1
+
+
+SQL> 
+SQL> /* Test 2D. EXPECT ORA-20013 */
+SQL> EXECUTE transfer_money(999, 102, 50);
+BEGIN transfer_money(999, 102, 50); END;
+
+*
+ERROR at line 1:
+ORA-20013: Sender account does not exist
+ORA-06512: at "HOMEWORKU.TRANSFER_MONEY", line 61
+ORA-06512: at line 1
+
+
+SQL> 
+SQL> /* Test 2E. EXPECT ORA-20014 */
+SQL> EXECUTE transfer_money(101, 102, 1000000);
+BEGIN transfer_money(101, 102, 1000000); END;
+
+*
+ERROR at line 1:
+ORA-20014: Not enough balance in the sender account
+ORA-06512: at "HOMEWORKU.TRANSFER_MONEY", line 61
+ORA-06512: at line 1
+
+
+SQL> 
+SQL> /* Test 2F. EXPECT ORA-20015 */
+SQL> EXECUTE transfer_money(101, 999, 50);
+BEGIN transfer_money(101, 999, 50); END;
+
+*
+ERROR at line 1:
+ORA-20015: Receiver account does not exist
+ORA-06512: at "HOMEWORKU.TRANSFER_MONEY", line 61
+ORA-06512: at line 1
+
+
+SQL> 
+SQL> /* Test 3. EXPECT the same balances as after test 1 */
+SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID IN (101, 102) ORDER BY Account_ID;
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       101      14050
+       102       8100
+
+SQL> 
+SQL> /* Test 4. Send the money back */
+SQL> EXECUTE transfer_money(102, 101, 500);
+
+PL/SQL procedure successfully completed.
+
+SQL> 
+SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID IN (101, 102) ORDER BY Account_ID;
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       101      14550
+       102       7600
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q3: TRIGGER trg_check_card =====
+SQL> 
+SQL> CREATE OR REPLACE TRIGGER trg_check_card
+  2  BEFORE INSERT OR UPDATE OF Card_ID, Sender_Account_ID ON Transaction
+  3  FOR EACH ROW
+  4  WHEN (NEW.Card_ID IS NOT NULL)
+  5  DECLARE
+  6    v_status  Card.Card_Status%TYPE;
+  7    v_expires Card.Expiration_Date%TYPE;
+  8    v_account Card.Account_ID%TYPE;
+  9  BEGIN
+ 10    SELECT Card_Status, Expiration_Date, Account_ID
+ 11    INTO   v_status, v_expires, v_account
+ 12    FROM   Card
+ 13    WHERE  Card_ID = :NEW.Card_ID;
+ 14  
+ 15    IF v_status <> 'ACTIVE' THEN
+ 16  	 RAISE_APPLICATION_ERROR(-20022, 'Card ' || :NEW.Card_ID || ' is ' || v_status);
+ 17    END IF;
+ 18  
+ 19    -- The card is valid until the end of its expiration day
+ 20    IF v_expires < TRUNC(SYSDATE) THEN
+ 21  	 RAISE_APPLICATION_ERROR(-20023, 'Card ' || :NEW.Card_ID || ' expired on '
+ 22  					 || TO_CHAR(v_expires, 'YYYY-MM-DD'));
+ 23    END IF;
+ 24  
+ 25    IF v_account <> :NEW.Sender_Account_ID THEN
+ 26  	 RAISE_APPLICATION_ERROR(-20024, 'Card ' || :NEW.Card_ID
+ 27  					 || ' does not belong to account ' || :NEW.Sender_Account_ID);
+ 28    END IF;
+ 29  EXCEPTION
+ 30    WHEN NO_DATA_FOUND THEN
+ 31  	 RAISE_APPLICATION_ERROR(-20021, 'Card ' || :NEW.Card_ID || ' does not exist');
+ 32  END;
+ 33  /
+
+Trigger created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> /* Test 1. EXPECT 1 row created, twice */
+SQL> INSERT INTO Transaction (Transaction_ID, Transaction_Type, Amount, Description, Sender_Account_ID, Card_ID)
+  2  VALUES (seq_transaction.NEXTVAL, 'WITHDRAWAL', 50, 'Valid card', 101, 201);
+
+1 row created.
+
+SQL> 
+SQL> INSERT INTO Transaction (Transaction_ID, Transaction_Type, Amount, Description, Sender_Account_ID)
+  2  VALUES (seq_transaction.NEXTVAL, 'WITHDRAWAL', 50, 'No card', 101);
+
+1 row created.
+
+SQL> 
+SQL> /* Test 2A. EXPECT ORA-20021 */
+SQL> INSERT INTO Transaction (Transaction_ID, Transaction_Type, Amount, Sender_Account_ID, Card_ID)
+  2  VALUES (seq_transaction.NEXTVAL, 'WITHDRAWAL', 50, 101, 999);
+VALUES (seq_transaction.NEXTVAL, 'WITHDRAWAL', 50, 101, 999)
+        *
+ERROR at line 2:
+ORA-20021: Card 999 does not exist
+ORA-06512: at "HOMEWORKU.TRG_CHECK_CARD", line 27
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_CHECK_CARD'
+
+
+SQL> 
+SQL> /* Test 2B. EXPECT ORA-20022, blocked */
+SQL> INSERT INTO Transaction (Transaction_ID, Transaction_Type, Amount, Sender_Account_ID, Card_ID)
+  2  VALUES (seq_transaction.NEXTVAL, 'WITHDRAWAL', 50, 103, 204);
+VALUES (seq_transaction.NEXTVAL, 'WITHDRAWAL', 50, 103, 204)
+        *
+ERROR at line 2:
+ORA-20022: Card 204 is BLOCKED
+ORA-06512: at "HOMEWORKU.TRG_CHECK_CARD", line 12
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_CHECK_CARD'
+
+
+SQL> 
+SQL> /* Test 2C. EXPECT ORA-20022, expired by status */
+SQL> INSERT INTO Transaction (Transaction_ID, Transaction_Type, Amount, Sender_Account_ID, Card_ID)
+  2  VALUES (seq_transaction.NEXTVAL, 'WITHDRAWAL', 50, 104, 205);
+VALUES (seq_transaction.NEXTVAL, 'WITHDRAWAL', 50, 104, 205)
+        *
+ERROR at line 2:
+ORA-20022: Card 205 is EXPIRED
+ORA-06512: at "HOMEWORKU.TRG_CHECK_CARD", line 12
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_CHECK_CARD'
+
+
+SQL> 
+SQL> /* Test 2D. EXPECT ORA-20023, expired by date */
+SQL> INSERT INTO Transaction (Transaction_ID, Transaction_Type, Amount, Sender_Account_ID, Card_ID)
+  2  VALUES (seq_transaction.NEXTVAL, 'WITHDRAWAL', 50, 105, 206);
+VALUES (seq_transaction.NEXTVAL, 'WITHDRAWAL', 50, 105, 206)
+        *
+ERROR at line 2:
+ORA-20023: Card 206 expired on 2026-05-31
+ORA-06512: at "HOMEWORKU.TRG_CHECK_CARD", line 17
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_CHECK_CARD'
+
+
+SQL> 
+SQL> /* Test 2E. EXPECT ORA-20024, wrong account */
+SQL> INSERT INTO Transaction (Transaction_ID, Transaction_Type, Amount, Sender_Account_ID, Card_ID)
+  2  VALUES (seq_transaction.NEXTVAL, 'WITHDRAWAL', 50, 102, 201);
+VALUES (seq_transaction.NEXTVAL, 'WITHDRAWAL', 50, 102, 201)
+        *
+ERROR at line 2:
+ORA-20024: Card 201 does not belong to account 102
+ORA-06512: at "HOMEWORKU.TRG_CHECK_CARD", line 22
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_CHECK_CARD'
+
+
+SQL> 
+SQL> /* Remove the two rows of test 1 */
+SQL> ROLLBACK;
+
+Rollback complete.
+
+SQL> 
+SQL> /* Test 3. EXPECT ORA-20022, then balance 5700 */
+SQL> EXECUTE transfer_money(103, 107, 100, 204);
+BEGIN transfer_money(103, 107, 100, 204); END;
+
+*
+ERROR at line 1:
+ORA-20022: Card 204 is BLOCKED
+ORA-06512: at "HOMEWORKU.TRG_CHECK_CARD", line 12
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_CHECK_CARD'
+ORA-06512: at "HOMEWORKU.TRANSFER_MONEY", line 61
+ORA-06512: at line 1
+
+
+SQL> 
+SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID = 103;
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       103       5700
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q4: TRIGGER trg_loan_payment =====
+SQL> 
+SQL> /* IDs in the test data end at 414. ORA-00955 on a second run is harmless. */
+SQL> CREATE SEQUENCE seq_payment START WITH 1000;
+
+Sequence created.
+
+SQL> 
+SQL> CREATE OR REPLACE TRIGGER trg_loan_payment
+  2  BEFORE INSERT ON Loan_Payment
+  3  FOR EACH ROW
+  4  DECLARE
+  5    v_loan_amount Loan.Loan_Amount%TYPE;
+  6    v_status      Loan.Approval_Status%TYPE;
+  7    v_borrower    Loan.Customer_ID%TYPE;
+  8    v_paid	     NUMBER;
+  9    v_remaining   NUMBER;
+ 10    v_balance     Account.Balance%TYPE;
+ 11  BEGIN
+ 12    -- 1. Lock the loan, so two payments on it cannot be calculated together
+ 13    BEGIN
+ 14  	 SELECT Loan_Amount, Approval_Status, Customer_ID
+ 15  	 INTO	v_loan_amount, v_status, v_borrower
+ 16  	 FROM	Loan
+ 17  	 WHERE	Loan_ID = :NEW.Loan_ID
+ 18  	 FOR UPDATE;
+ 19    EXCEPTION
+ 20  	 WHEN NO_DATA_FOUND THEN
+ 21  	   RAISE_APPLICATION_ERROR(-20031, 'Loan does not exist');
+ 22    END;
+ 23  
+ 24    IF v_status <> 'APPROVED' THEN
+ 25  	 RAISE_APPLICATION_ERROR(-20032, 'The loan is ' || v_status || ', not APPROVED');
+ 26    END IF;
+ 27  
+ 28    -- 2. The payer is the borrower. If no customer is given, use the borrower
+ 29    :NEW.Customer_ID := NVL(:NEW.Customer_ID, v_borrower);
+ 30    IF :NEW.Customer_ID <> v_borrower THEN
+ 31  	 RAISE_APPLICATION_ERROR(-20033, 'The loan belongs to another customer');
+ 32    END IF;
+ 33  
+ 34    -- 3. Calculate the remaining balance
+ 35    IF :NEW.Payment_Amount IS NULL OR :NEW.Payment_Amount <= 0 THEN
+ 36  	 RAISE_APPLICATION_ERROR(-20034, 'The payment must be above 0');
+ 37    END IF;
+ 38  
+ 39    SELECT NVL(SUM(Payment_Amount), 0) INTO v_paid
+ 40    FROM   Loan_Payment
+ 41    WHERE  Loan_ID = :NEW.Loan_ID;
+ 42  
+ 43    v_remaining := v_loan_amount - v_paid;
+ 44    IF :NEW.Payment_Amount > v_remaining THEN
+ 45  	 RAISE_APPLICATION_ERROR(-20035, 'Only ' || v_remaining || ' remains on this loan');
+ 46    END IF;
+ 47    :NEW.Remaining_Balance := v_remaining - :NEW.Payment_Amount;
+ 48  
+ 49    -- 4. Lock the account. It must belong to the customer and have the money
+ 50    BEGIN
+ 51  	 SELECT a.Balance INTO v_balance
+ 52  	 FROM	Account a
+ 53  	 WHERE	a.Account_ID = :NEW.Account_ID
+ 54  	 AND	EXISTS (SELECT 1 FROM Customer_Account ca
+ 55  			WHERE  ca.Account_ID  = a.Account_ID
+ 56  			AND    ca.Customer_ID = v_borrower)
+ 57  	 FOR UPDATE;
+ 58    EXCEPTION
+ 59  	 WHEN NO_DATA_FOUND THEN
+ 60  	   RAISE_APPLICATION_ERROR(-20036, 'The account does not belong to this customer');
+ 61    END;
+ 62  
+ 63    IF v_balance < :NEW.Payment_Amount THEN
+ 64  	 RAISE_APPLICATION_ERROR(-20037, 'Not enough balance in the account');
+ 65    END IF;
+ 66  
+ 67    -- 5. Deduct the installment. This is the only place that does it
+ 68    UPDATE Account
+ 69    SET    Balance = Balance - :NEW.Payment_Amount
+ 70    WHERE  Account_ID = :NEW.Account_ID;
+ 71  
+ 72    -- 6. Fill the columns that were left empty
+ 73    IF :NEW.Payment_ID IS NULL THEN
+ 74  	 :NEW.Payment_ID := seq_payment.NEXTVAL;
+ 75    END IF;
+ 76    :NEW.Payment_Date := NVL(:NEW.Payment_Date, SYSDATE);
+ 77    IF TRUNC(:NEW.Payment_Date) > :NEW.Account_Cut_Off_Date THEN
+ 78  	 :NEW.Payment_Status := 'LATE';
+ 79    ELSE
+ 80  	 :NEW.Payment_Status := 'PAID';
+ 81    END IF;
+ 82  END;
+ 83  /
+
+Trigger created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> /* Before the payments */
+SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID IN (102, 106) ORDER BY Account_ID;
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       102       7600
+       106      11000
+
+SQL> 
+SQL> /* Test 1. EXPECT 1 row created, three times */
+SQL> INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  VALUES (305, 5, 106, 1000, TRUNC(SYSDATE) + 5);
+
+1 row created.
+
+SQL> 
+SQL> INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  VALUES (308, 5, 106, 1000, TRUNC(SYSDATE) + 5);
+
+1 row created.
+
+SQL> 
+SQL> INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Late_Fee, Account_Cut_Off_Date)
+  2  VALUES (302, 2, 102, 500, 30, TRUNC(SYSDATE) - 10);
+
+1 row created.
+
+SQL> 
+SQL> SELECT Loan_ID, Account_ID, Payment_Amount, Remaining_Balance, Payment_Status, Late_Fee
+  2  FROM   Loan_Payment WHERE Payment_ID >= 1000 ORDER BY Payment_ID;
+
+   LOAN_ID ACCOUNT_ID PAYMENT_AMOUNT REMAINING_BALANCE PAYMENT_ST   LATE_FEE
+---------- ---------- -------------- ----------------- ---------- ----------
+       305        106           1000              7000 PAID
+       308        106           1000                 0 PAID
+       302        102            500              4000 LATE               30
+
+SQL> 
+SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID IN (102, 106) ORDER BY Account_ID;
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       102       7100
+       106       9000
+
+SQL> 
+SQL> /* Test 2A. EXPECT ORA-20031 */
+SQL> INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  VALUES (999, 1, 101, 100, TRUNC(SYSDATE));
+INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+            *
+ERROR at line 1:
+ORA-20031: Loan does not exist
+ORA-06512: at "HOMEWORKU.TRG_LOAN_PAYMENT", line 18
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_LOAN_PAYMENT'
+
+
+SQL> 
+SQL> /* Test 2B. EXPECT ORA-20032 */
+SQL> INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  VALUES (306, 6, 107, 100, TRUNC(SYSDATE));
+INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+            *
+ERROR at line 1:
+ORA-20032: The loan is PENDING, not APPROVED
+ORA-06512: at "HOMEWORKU.TRG_LOAN_PAYMENT", line 22
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_LOAN_PAYMENT'
+
+
+SQL> 
+SQL> /* Test 2C. EXPECT ORA-20033 */
+SQL> INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  VALUES (301, 2, 102, 100, TRUNC(SYSDATE));
+INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+            *
+ERROR at line 1:
+ORA-20033: The loan belongs to another customer
+ORA-06512: at "HOMEWORKU.TRG_LOAN_PAYMENT", line 28
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_LOAN_PAYMENT'
+
+
+SQL> 
+SQL> /* Test 2D. EXPECT ORA-20034 */
+SQL> INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  VALUES (301, 1, 101, 0, TRUNC(SYSDATE));
+INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+            *
+ERROR at line 1:
+ORA-20034: The payment must be above 0
+ORA-06512: at "HOMEWORKU.TRG_LOAN_PAYMENT", line 33
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_LOAN_PAYMENT'
+
+
+SQL> 
+SQL> /* Test 2E. EXPECT ORA-20035 */
+SQL> INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  VALUES (301, 1, 101, 9001, TRUNC(SYSDATE));
+INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+            *
+ERROR at line 1:
+ORA-20035: Only 9000 remains on this loan
+ORA-06512: at "HOMEWORKU.TRG_LOAN_PAYMENT", line 42
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_LOAN_PAYMENT'
+
+
+SQL> 
+SQL> /* Test 2F. EXPECT ORA-20036 */
+SQL> INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  VALUES (301, 1, 104, 100, TRUNC(SYSDATE));
+INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+            *
+ERROR at line 1:
+ORA-20036: The account does not belong to this customer
+ORA-06512: at "HOMEWORKU.TRG_LOAN_PAYMENT", line 57
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_LOAN_PAYMENT'
+
+
+SQL> 
+SQL> /* Test 2G. EXPECT ORA-20037 */
+SQL> INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  VALUES (305, 5, 105, 6000, TRUNC(SYSDATE));
+INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+            *
+ERROR at line 1:
+ORA-20037: Not enough balance in the account
+ORA-06512: at "HOMEWORKU.TRG_LOAN_PAYMENT", line 61
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_LOAN_PAYMENT'
+
+
+SQL> 
+SQL> /* Test 3. EXPECT ORA-04091, mutating table */
+SQL> INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  SELECT 301, 1, 101, 100, TRUNC(SYSDATE) FROM dual;
+INSERT INTO Loan_Payment (Loan_ID, Customer_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+            *
+ERROR at line 1:
+ORA-04091: table HOMEWORKU.LOAN_PAYMENT is mutating, trigger/function may not see it
+ORA-06512: at "HOMEWORKU.TRG_LOAN_PAYMENT", line 36
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_LOAN_PAYMENT'
+
+
+SQL> 
+SQL> /* EXPECT the same three rows and the same balances as in test 1 */
+SQL> SELECT Loan_ID, Account_ID, Payment_Amount, Remaining_Balance, Payment_Status, Late_Fee
+  2  FROM   Loan_Payment WHERE Payment_ID >= 1000 ORDER BY Payment_ID;
+
+   LOAN_ID ACCOUNT_ID PAYMENT_AMOUNT REMAINING_BALANCE PAYMENT_ST   LATE_FEE
+---------- ---------- -------------- ----------------- ---------- ----------
+       305        106           1000              7000 PAID
+       308        106           1000                 0 PAID
+       302        102            500              4000 LATE               30
+
+SQL> 
+SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID IN (102, 106) ORDER BY Account_ID;
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       102       7100
+       106       9000
+
+SQL> 
+SQL> /* Undo the test payments */
+SQL> ROLLBACK;
+
+Rollback complete.
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q5: VIEW v_loan_payments AND ITS TRIGGER =====
+SQL> 
+SQL> CREATE OR REPLACE VIEW v_loan_payments AS
+  2  SELECT c.Customer_ID,
+  3  	    c.First_Name || ' ' || c.Last_Name AS full_name,
+  4  	    l.Loan_ID, l.Loan_Amount,
+  5  	    p.Payment_ID, p.Account_ID, p.Payment_Date, p.Payment_Amount,
+  6  	    p.Remaining_Balance, p.Payment_Status, p.Late_Fee, p.Account_Cut_Off_Date
+  7  FROM   Customer c
+  8  JOIN   Loan l	   ON l.Customer_ID = c.Customer_ID
+  9  JOIN   Loan_Payment p ON p.Loan_ID = l.Loan_ID;
+
+View created.
+
+SQL> 
+SQL> CREATE OR REPLACE TRIGGER trg_v_loan_payments
+  2  INSTEAD OF INSERT ON v_loan_payments
+  3  FOR EACH ROW
+  4  BEGIN
+  5    -- Only insert. trg_loan_payment calculates Remaining_Balance and
+  6    -- Payment_Status, and deducts the payment from the account
+  7    INSERT INTO Loan_Payment (Payment_ID, Loan_ID, Customer_ID, Account_ID,
+  8  				 Payment_Date, Payment_Amount, Late_Fee,
+  9  				 Account_Cut_Off_Date)
+ 10    VALUES (:NEW.Payment_ID, :NEW.Loan_ID, :NEW.Customer_ID, :NEW.Account_ID,
+ 11  	       :NEW.Payment_Date, :NEW.Payment_Amount, :NEW.Late_Fee,
+ 12  	       :NEW.Account_Cut_Off_Date);
+ 13  END;
+ 14  /
+
+Trigger created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> /* Test 1. The view */
+SQL> SELECT Customer_ID, full_name, Loan_ID, Loan_Amount, Payment_ID, Payment_Date,
+  2  	    Payment_Amount, Remaining_Balance, Payment_Status
+  3  FROM   v_loan_payments WHERE Customer_ID = 1 ORDER BY Payment_ID;
+
+CUSTOMER_ID FULL_NAME           LOAN_ID LOAN_AMOUNT PAYMENT_ID PAYMENT_DA PAYMENT_AMOUNT REMAINING_BALANCE PAYMENT_ST
+----------- ---------------- ---------- ----------- ---------- ---------- -------------- ----------------- ----------
+          1 Omar Haddad             301       12000        401 2026-09-01           1000             11000 PAID
+          1 Omar Haddad             301       12000        402 2026-10-04           1000             10000 PAID
+          1 Omar Haddad             301       12000        403 2026-11-12           1000              9000 LATE
+
+SQL> 
+SQL> /* Test 2. One payment through the view: before, insert, after */
+SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID = 101;
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       101      14550
+
+SQL> 
+SQL> INSERT INTO v_loan_payments (Customer_ID, Loan_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  VALUES (1, 301, 101, 1000, TRUNC(SYSDATE) + 5);
+
+1 row created.
+
+SQL> 
+SQL> SELECT Customer_ID, full_name, Loan_ID, Payment_Amount, Remaining_Balance, Payment_Status
+  2  FROM   v_loan_payments WHERE Payment_ID >= 1000 ORDER BY Payment_ID;
+
+CUSTOMER_ID FULL_NAME           LOAN_ID PAYMENT_AMOUNT REMAINING_BALANCE PAYMENT_ST
+----------- ---------------- ---------- -------------- ----------------- ----------
+          1 Omar Haddad             301           1000              8000 PAID
+
+SQL> 
+SQL> /* EXPECT balance 13550 and deducted 1000, not 2000 */
+SQL> SELECT Account_ID, Balance, 14550 - Balance AS deducted FROM Account WHERE Account_ID = 101;
+
+ACCOUNT_ID    BALANCE   DEDUCTED
+---------- ---------- ----------
+       101      13550       1000
+
+SQL> 
+SQL> /* Test 3. Two payments in one statement. EXPECT 2 rows created */
+SQL> INSERT INTO v_loan_payments (Customer_ID, Loan_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  SELECT 1, 301, 101, 100 * LEVEL, TRUNC(SYSDATE) + 5 FROM dual CONNECT BY LEVEL <= 2;
+
+2 rows created.
+
+SQL> 
+SQL> SELECT Customer_ID, full_name, Loan_ID, Payment_Amount, Remaining_Balance, Payment_Status
+  2  FROM   v_loan_payments WHERE Payment_ID >= 1000 ORDER BY Payment_ID;
+
+CUSTOMER_ID FULL_NAME           LOAN_ID PAYMENT_AMOUNT REMAINING_BALANCE PAYMENT_ST
+----------- ---------------- ---------- -------------- ----------------- ----------
+          1 Omar Haddad             301           1000              8000 PAID
+          1 Omar Haddad             301            100              7900 PAID
+          1 Omar Haddad             301            200              7700 PAID
+
+SQL> 
+SQL> /* Test 4A. EXPECT ORA-20035 */
+SQL> INSERT INTO v_loan_payments (Customer_ID, Loan_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  VALUES (1, 301, 101, 9000, TRUNC(SYSDATE) + 5);
+INSERT INTO v_loan_payments (Customer_ID, Loan_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+            *
+ERROR at line 1:
+ORA-20035: Only 7700 remains on this loan
+ORA-06512: at "HOMEWORKU.TRG_LOAN_PAYMENT", line 42
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_LOAN_PAYMENT'
+ORA-06512: at "HOMEWORKU.TRG_V_LOAN_PAYMENTS", line 4
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_V_LOAN_PAYMENTS'
+
+
+SQL> 
+SQL> /* Test 4B. EXPECT ORA-20037 */
+SQL> INSERT INTO v_loan_payments (Customer_ID, Loan_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+  2  VALUES (5, 305, 105, 6000, TRUNC(SYSDATE) + 5);
+INSERT INTO v_loan_payments (Customer_ID, Loan_ID, Account_ID, Payment_Amount, Account_Cut_Off_Date)
+            *
+ERROR at line 1:
+ORA-20037: Not enough balance in the account
+ORA-06512: at "HOMEWORKU.TRG_LOAN_PAYMENT", line 61
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_LOAN_PAYMENT'
+ORA-06512: at "HOMEWORKU.TRG_V_LOAN_PAYMENTS", line 4
+ORA-04088: error during execution of trigger 'HOMEWORKU.TRG_V_LOAN_PAYMENTS'
+
+
+SQL> 
+SQL> /* EXPECT 13250 and 5600 */
+SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID IN (101, 105) ORDER BY Account_ID;
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       101      13250
+       105       5600
+
+SQL> 
+SQL> /* Undo the test payments */
+SQL> ROLLBACK;
+
+Rollback complete.
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== FINAL CHECK =====
+SQL> 
+SQL> SELECT object_name, object_type, status
+  2  FROM   user_objects
+  3  WHERE  object_name IN ('NET_BALANCE', 'TRANSFER_MONEY', 'TRG_CHECK_CARD',
+  4  			    'TRG_LOAN_PAYMENT', 'V_LOAN_PAYMENTS',
+  5  			    'TRG_V_LOAN_PAYMENTS', 'SEQ_TRANSACTION', 'SEQ_PAYMENT')
+  6  ORDER  BY object_type, object_name;
+
+OBJECT_NAME            OBJECT_TYPE         STATUS
+---------------------- ------------------- -------
+NET_BALANCE            FUNCTION            VALID
+TRANSFER_MONEY         PROCEDURE           VALID
+SEQ_PAYMENT            SEQUENCE            VALID
+SEQ_TRANSACTION        SEQUENCE            VALID
+TRG_CHECK_CARD         TRIGGER             VALID
+TRG_LOAN_PAYMENT       TRIGGER             VALID
+TRG_V_LOAN_PAYMENTS    TRIGGER             VALID
+V_LOAN_PAYMENTS        VIEW                VALID
+
+8 rows selected.
+
+SQL> 
+SQL> SELECT Account_ID, Balance FROM Account
+  2  WHERE  Account_ID IN (101, 102, 103, 105, 106) ORDER BY Account_ID;
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       101      14550
+       102       7600
+       103       5700
+       105       5600
+       106      11000
+
+SQL> 
+SQL> SET ECHO OFF

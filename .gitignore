@@ -1,0 +1,9 @@
+# Never commit passwords or database dumps
+*password*
+*.dmp
+*.dbf
+.env
+
+# Output written next to the scripts when they run
+scripts/*.txt
+scripts/*.log

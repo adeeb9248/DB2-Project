@@ -1,0 +1,562 @@
+
+===== Q1: TABLESPACE homeworkts =====
+SQL> 
+SQL> CREATE TABLESPACE homeworkts
+  2    DATAFILE
+  3  	 'C:\oraclexe\app\oracle\oradata\XE\homeworkts01.dbf' SIZE 334M
+  4  	   AUTOEXTEND ON NEXT 10M MAXSIZE 2000M,
+  5  	 'C:\oraclexe\app\oracle\oradata\XE\homeworkts02.dbf' SIZE 333M
+  6  	   AUTOEXTEND ON NEXT 10M MAXSIZE 2000M,
+  7  	 'C:\oraclexe\app\oracle\oradata\XE\homeworkts03.dbf' SIZE 333M
+  8  	   AUTOEXTEND ON NEXT 10M MAXSIZE 2000M;
+
+Tablespace created.
+
+SQL> 
+SQL> COLUMN file_name FORMAT A55
+SQL> SELECT d.file_name,
+  2  	    d.bytes / 1024 / 1024			 AS size_mb,
+  3  	    d.autoextensible				 AS aut,
+  4  	    d.increment_by * t.block_size / 1024 / 1024  AS next_mb,
+  5  	    d.maxbytes / 1024 / 1024			 AS max_mb
+  6  FROM   dba_data_files d
+  7  JOIN   dba_tablespaces t ON t.tablespace_name = d.tablespace_name
+  8  WHERE  d.tablespace_name = 'HOMEWORKTS'
+  9  ORDER  BY d.file_name;
+
+FILE_NAME                                                  SIZE_MB AUT    NEXT_MB     MAX_MB
+------------------------------------------------------- ---------- --- ---------- ----------
+C:\ORACLEXE\APP\ORACLE\ORADATA\XE\HOMEWORKTS01.DBF             334 YES         10       2000
+C:\ORACLEXE\APP\ORACLE\ORADATA\XE\HOMEWORKTS02.DBF             333 YES         10       2000
+C:\ORACLEXE\APP\ORACLE\ORADATA\XE\HOMEWORKTS03.DBF             333 YES         10       2000
+
+SQL> 
+SQL> SELECT tablespace_name, COUNT(*) AS files, SUM(bytes) / 1024 / 1024 AS total_mb
+  2  FROM   dba_data_files
+  3  WHERE  tablespace_name = 'HOMEWORKTS'
+  4  GROUP  BY tablespace_name;
+
+TABLESPACE_NAME                     FILES   TOTAL_MB
+------------------------------ ---------- ----------
+HOMEWORKTS                              3       1000
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q2: CONTROL FILES, CHECKED IN MOUNT (RESTART) =====
+SQL> 
+SQL> SHUTDOWN IMMEDIATE
+Database closed.
+Database dismounted.
+ORACLE instance shut down.
+SQL> STARTUP MOUNT
+ORACLE instance started.
+
+Total System Global Area 1068937216 bytes
+Fixed Size                  2260048 bytes
+Variable Size             624952240 bytes
+Database Buffers          436207616 bytes
+Redo Buffers                5517312 bytes
+Database mounted.
+SQL> 
+SQL> SELECT name, open_mode, controlfile_type FROM v$database;
+
+NAME      OPEN_MODE            CONTROL
+--------- -------------------- -------
+XE        MOUNTED              CURRENT
+
+SQL> 
+SQL> COLUMN name FORMAT A60
+SQL> SELECT name, status, block_size, file_size_blks FROM v$controlfile;
+
+NAME                                                         STATUS  BLOCK_SIZE FILE_SIZE_BLKS
+------------------------------------------------------------ ------- ---------- --------------
+C:\ORACLEXE\APP\ORACLE\ORADATA\XE\CONTROL.DBF                             16384            594
+
+SQL> 
+SQL> SHOW PARAMETER control_files
+
+NAME                                 TYPE        VALUE
+------------------------------------ ----------- ------------------------------
+control_files                        string      C:\ORACLEXE\APP\ORACLE\ORADATA
+                                                 \XE\CONTROL.DBF
+SQL> 
+SQL> SELECT type, records_total, records_used
+  2  FROM   v$controlfile_record_section
+  3  WHERE  type IN ('DATABASE', 'DATAFILE', 'REDO LOG', 'TABLESPACE');
+
+TYPE                         RECORDS_TOTAL RECORDS_USED
+---------------------------- ------------- ------------
+DATABASE                                 1            1
+REDO LOG                                16            3
+DATAFILE                               100            7
+TABLESPACE                             100            7
+
+SQL> 
+SQL> ALTER DATABASE OPEN;
+
+Database altered.
+
+SQL> 
+SQL> SELECT name, open_mode FROM v$database;
+
+NAME                                                         OPEN_MODE
+------------------------------------------------------------ --------------------
+XE                                                           READ WRITE
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q3: MEMORY COMPONENTS =====
+SQL> 
+SQL> COLUMN component FORMAT A30
+SQL> SELECT component,
+  2  	    current_size / 1024 / 1024 AS current_mb,
+  3  	    min_size	 / 1024 / 1024 AS min_mb,
+  4  	    max_size	 / 1024 / 1024 AS max_mb
+  5  FROM   v$memory_dynamic_components
+  6  WHERE  current_size > 0
+  7  ORDER  BY current_size DESC;
+
+COMPONENT                      CURRENT_MB     MIN_MB     MAX_MB
+------------------------------ ---------- ---------- ----------
+SGA Target                            612        612        612
+DEFAULT buffer cache                  416        416        416
+PGA Target                            412        412        412
+shared pool                           176        176        176
+large pool                              4          4          4
+java pool                               4          4          4
+
+6 rows selected.
+
+SQL> 
+SQL> /* "PGA Target" above is a target. This is the PGA really allocated. */
+SQL> SELECT name, ROUND(value / 1024 / 1024, 1) AS mb
+  2  FROM   v$pgastat
+  3  WHERE  name IN ('total PGA allocated', 'total PGA inuse');
+
+NAME                                                                 MB
+------------------------------------------------------------ ----------
+total PGA inuse                                                    34.2
+total PGA allocated                                                40.7
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q4: DEFAULT TEMPORARY TABLESPACE =====
+SQL> 
+SQL> CREATE TEMPORARY TABLESPACE homeworktemp
+  2    TEMPFILE 'C:\oraclexe\app\oracle\oradata\XE\homeworktemp01.dbf' SIZE 200M;
+
+Tablespace created.
+
+SQL> 
+SQL> ALTER DATABASE DEFAULT TEMPORARY TABLESPACE homeworktemp;
+
+Database altered.
+
+SQL> 
+SQL> COLUMN property_name  FORMAT A30
+SQL> COLUMN property_value FORMAT A20
+SQL> SELECT property_name, property_value
+  2  FROM   database_properties
+  3  WHERE  property_name = 'DEFAULT_TEMP_TABLESPACE';
+
+PROPERTY_NAME                  PROPERTY_VALUE
+------------------------------ --------------------
+DEFAULT_TEMP_TABLESPACE        HOMEWORKTEMP
+
+SQL> 
+SQL> SELECT file_name, tablespace_name, bytes / 1024 / 1024 AS size_mb
+  2  FROM   dba_temp_files
+  3  WHERE  tablespace_name = 'HOMEWORKTEMP';
+
+FILE_NAME                                               TABLESPACE_NAME                   SIZE_MB
+------------------------------------------------------- ------------------------------ ----------
+C:\ORACLEXE\APP\ORACLE\ORADATA\XE\HOMEWORKTEMP01.DBF    HOMEWORKTEMP                          200
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q5: PROFILE homeworkpf =====
+SQL> 
+SQL> ALTER SYSTEM SET resource_limit = TRUE SCOPE = BOTH;
+
+System altered.
+
+SQL> SHOW PARAMETER resource_limit
+
+NAME                                 TYPE        VALUE
+------------------------------------ ----------- ------------------------------
+resource_limit                       boolean     TRUE
+SQL> 
+SQL> CREATE PROFILE homeworkpf LIMIT
+  2    PASSWORD_LIFE_TIME     30
+  3    PASSWORD_GRACE_TIME    0
+  4    FAILED_LOGIN_ATTEMPTS  3
+  5    PASSWORD_LOCK_TIME     1
+  6    IDLE_TIME	      15
+  7    SESSIONS_PER_USER      2;
+
+Profile created.
+
+SQL> 
+SQL> COLUMN limit FORMAT A15
+SQL> SELECT resource_name, resource_type, limit
+  2  FROM   dba_profiles
+  3  WHERE  profile = 'HOMEWORKPF'
+  4  AND    limit <> 'DEFAULT'
+  5  ORDER  BY resource_type, resource_name;
+
+RESOURCE_NAME                    RESOURCE LIMIT
+-------------------------------- -------- ---------------
+IDLE_TIME                        KERNEL   15
+SESSIONS_PER_USER                KERNEL   2
+FAILED_LOGIN_ATTEMPTS            PASSWORD 3
+PASSWORD_GRACE_TIME              PASSWORD 0
+PASSWORD_LIFE_TIME               PASSWORD 30
+PASSWORD_LOCK_TIME               PASSWORD 1
+
+6 rows selected.
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q6: USER homeworku =====
+SQL> 
+SQL> CREATE USER homeworku IDENTIFIED BY "&hw_pwd"
+  2    DEFAULT TABLESPACE homeworkts
+  3    QUOTA 100M ON homeworkts
+  4    PROFILE homeworkpf;
+
+User created.
+
+SQL> 
+SQL> GRANT CREATE SESSION, CREATE TABLE TO homeworku;
+
+Grant succeeded.
+
+SQL> 
+SQL> COLUMN username		 FORMAT A12
+SQL> COLUMN default_tablespace	 FORMAT A18
+SQL> COLUMN temporary_tablespace FORMAT A20
+SQL> COLUMN profile		 FORMAT A12
+SQL> SELECT username, default_tablespace, temporary_tablespace, profile,
+  2  	    TO_CHAR(created, 'DD/MM/YYYY')     AS created,
+  3  	    TO_CHAR(expiry_date, 'DD/MM/YYYY') AS expiry_date
+  4  FROM   dba_users
+  5  WHERE  username = 'HOMEWORKU';
+
+USERNAME     DEFAULT_TABLESPACE TEMPORARY_TABLESPACE PROFILE      CREATED    EXPIRY_DAT
+------------ ------------------ -------------------- ------------ ---------- ----------
+HOMEWORKU    HOMEWORKTS         HOMEWORKTEMP         HOMEWORKPF   26/12/2026 25/01/2027
+
+SQL> 
+SQL> SELECT tablespace_name, max_bytes / 1024 / 1024 AS quota_mb
+  2  FROM   dba_ts_quotas
+  3  WHERE  username = 'HOMEWORKU';
+
+TABLESPACE_NAME                  QUOTA_MB
+------------------------------ ----------
+HOMEWORKTS                            100
+
+SQL> 
+SQL> /* Q6 tests, as homeworku */
+SQL> CONNECT homeworku/"&hw_pwd"
+Connected.
+SQL> SHOW USER
+USER is "HOMEWORKU"
+SQL> SELECT privilege FROM session_privs;
+
+PRIVILEGE
+----------------------------------------
+CREATE SESSION
+CREATE TABLE
+
+SQL> 
+SQL> CREATE TABLE q6_test (id NUMBER PRIMARY KEY);
+
+Table created.
+
+SQL> SELECT table_name FROM user_tables;
+
+TABLE_NAME
+------------------------------
+Q6_TEST
+
+SQL> 
+SQL> /* EXPECT ORA-01031 */
+SQL> CREATE VIEW q6_view AS SELECT id FROM q6_test;
+CREATE VIEW q6_view AS SELECT id FROM q6_test
+            *
+ERROR at line 1:
+ORA-01031: insufficient privileges
+
+
+SQL> 
+SQL> /* EXPECT ORA-01536 */
+SQL> CREATE TABLE q6_big (id NUMBER) SEGMENT CREATION IMMEDIATE
+  2    STORAGE (INITIAL 101M);
+CREATE TABLE q6_big (id NUMBER) SEGMENT CREATION IMMEDIATE
+*
+ERROR at line 1:
+ORA-01536: space quota exceeded for tablespace 'HOMEWORKTS'
+
+
+SQL> 
+SQL> DROP TABLE q6_test PURGE;
+
+Table dropped.
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q5 TEST: ACCOUNT LOCK =====
+SQL> 
+SQL> CONNECT homeworku/wrong1
+ERROR:
+ORA-01017: invalid username/password; logon denied
+
+
+Warning: You are no longer connected to ORACLE.
+SQL> CONNECT homeworku/wrong2
+ERROR:
+ORA-01017: invalid username/password; logon denied
+
+
+SQL> CONNECT homeworku/wrong3
+ERROR:
+ORA-01017: invalid username/password; logon denied
+
+
+SQL> CONNECT homeworku/"&hw_pwd"
+ERROR:
+ORA-28000: the account is locked
+
+
+SQL> 
+SQL> CONNECT / AS SYSDBA
+Connected.
+SQL> COLUMN account_status FORMAT A16
+SQL> SELECT username, account_status,
+  2  	    TO_CHAR(lock_date, 'DD/MM/YYYY HH24:MI') AS lock_date
+  3  FROM   dba_users
+  4  WHERE  username = 'HOMEWORKU';
+
+USERNAME     ACCOUNT_STATUS   LOCK_DATE
+------------ ---------------- ----------------
+HOMEWORKU    LOCKED(TIMED)    26/12/2026 19:41
+
+SQL> 
+SQL> ALTER USER homeworku ACCOUNT UNLOCK;
+
+User altered.
+
+SQL> SELECT username, account_status FROM dba_users WHERE username = 'HOMEWORKU';
+
+USERNAME     ACCOUNT_STATUS
+------------ ----------------
+HOMEWORKU    OPEN
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q7: ROLE homeworkrole =====
+SQL> 
+SQL> /* A. Before the role. EXPECT ORA-00942 */
+SQL> CONNECT homeworku/"&hw_pwd"
+Connected.
+SQL> SELECT * FROM hr.regions;
+SELECT * FROM hr.regions
+                 *
+ERROR at line 1:
+ORA-00942: table or view does not exist
+
+
+SQL> 
+SQL> /* Create the role */
+SQL> CONNECT / AS SYSDBA
+Connected.
+SQL> CREATE ROLE homeworkrole;
+
+Role created.
+
+SQL> GRANT CREATE SESSION, CREATE ANY INDEX TO homeworkrole;
+
+Grant succeeded.
+
+SQL> GRANT SELECT, INSERT, UPDATE, DELETE ON hr.regions TO homeworkrole;
+
+Grant succeeded.
+
+SQL> GRANT homeworkrole TO homeworku;
+
+Grant succeeded.
+
+SQL> 
+SQL> /* C is prepared here: CONNECT can now only come from the role */
+SQL> REVOKE CREATE SESSION FROM homeworku;
+
+Revoke succeeded.
+
+SQL> 
+SQL> /* B and C. A role becomes active at the next login */
+SQL> CONNECT homeworku/"&hw_pwd"
+Connected.
+SQL> SHOW USER
+USER is "HOMEWORKU"
+SQL> SELECT role FROM session_roles;
+
+ROLE
+------------------------------
+HOMEWORKROLE
+
+SQL> SELECT role, privilege FROM role_sys_privs WHERE role = 'HOMEWORKROLE';
+
+ROLE                           PRIVILEGE
+------------------------------ ----------------------------------------
+HOMEWORKROLE                   CREATE SESSION
+HOMEWORKROLE                   CREATE ANY INDEX
+
+SQL> 
+SQL> COLUMN owner      FORMAT A8
+SQL> COLUMN table_name FORMAT A15
+SQL> COLUMN privilege  FORMAT A20
+SQL> SELECT role, owner, table_name, privilege
+  2  FROM   role_tab_privs
+  3  WHERE  role = 'HOMEWORKROLE';
+
+ROLE                           OWNER    TABLE_NAME      PRIVILEGE
+------------------------------ -------- --------------- --------------------
+HOMEWORKROLE                   HR       REGIONS         UPDATE
+HOMEWORKROLE                   HR       REGIONS         INSERT
+HOMEWORKROLE                   HR       REGIONS         SELECT
+HOMEWORKROLE                   HR       REGIONS         DELETE
+
+SQL> 
+SQL> /* Read */
+SQL> SELECT * FROM hr.regions ORDER BY region_id;
+
+ REGION_ID REGION_NAME
+---------- -------------------------
+         1 Europe
+         2 Americas
+         3 Asia
+         4 Middle East and Africa
+
+SQL> 
+SQL> /* DML, undone by the rollback */
+SQL> INSERT INTO hr.regions (region_id, region_name) VALUES (99, 'Test region');
+
+1 row created.
+
+SQL> UPDATE hr.regions SET region_name = 'Changed' WHERE region_id = 99;
+
+1 row updated.
+
+SQL> SELECT * FROM hr.regions WHERE region_id = 99;
+
+ REGION_ID REGION_NAME
+---------- -------------------------
+        99 Changed
+
+SQL> DELETE FROM hr.regions WHERE region_id = 99;
+
+1 row deleted.
+
+SQL> ROLLBACK;
+
+Rollback complete.
+
+SQL> 
+SQL> /* Create an index on another account's table */
+SQL> CREATE INDEX q7_regions_ix ON hr.regions (region_name);
+
+Index created.
+
+SQL> COLUMN index_name	FORMAT A15
+SQL> COLUMN table_owner FORMAT A12
+SQL> SELECT index_name, table_owner, table_name, status
+  2  FROM   user_indexes
+  3  WHERE  index_name = 'Q7_REGIONS_IX';
+
+INDEX_NAME      TABLE_OWNER  TABLE_NAME      STATUS
+--------------- ------------ --------------- --------
+Q7_REGIONS_IX   HR           REGIONS         VALID
+
+SQL> DROP INDEX q7_regions_ix;
+
+Index dropped.
+
+SQL> 
+SQL> /* A table that was not granted. EXPECT ORA-01031 */
+SQL> SELECT * FROM hr.countries;
+SELECT * FROM hr.countries
+                 *
+ERROR at line 1:
+ORA-01031: insufficient privileges
+
+
+SQL> 
+SQL> /* Give back the direct privilege from Q6 */
+SQL> CONNECT / AS SYSDBA
+Connected.
+SQL> GRANT CREATE SESSION TO homeworku;
+
+Grant succeeded.
+
+SQL> COLUMN grantee FORMAT A12
+SQL> SELECT grantee, granted_role FROM dba_role_privs WHERE grantee = 'HOMEWORKU';
+
+GRANTEE      GRANTED_ROLE
+------------ ------------------------------
+HOMEWORKU    HOMEWORKROLE
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q8: REDO LOG SWITCH =====
+SQL> 
+SQL> COLUMN member FORMAT A85
+SQL> COLUMN status FORMAT A10
+SQL> /* Before */
+SQL> SELECT l.group#, l.sequence#, l.bytes / 1024 / 1024 AS mb, l.status, f.member
+  2  FROM   v$log l
+  3  JOIN   v$logfile f ON f.group# = l.group#
+  4  ORDER  BY l.group#;
+
+    GROUP#  SEQUENCE#         MB STATUS     MEMBER
+---------- ---------- ---------- ---------- -------------------------------------------------------------------------------------
+         1          3         50 CURRENT    C:\ORACLEXE\APP\ORACLE\FAST_RECOVERY_AREA\XE\ONLINELOG\O1_MF_1_OLYW507D_.LOG
+         2          2         50 INACTIVE   C:\ORACLEXE\APP\ORACLE\FAST_RECOVERY_AREA\XE\ONLINELOG\O1_MF_2_OLYW5096_.LOG
+
+SQL> 
+SQL> ALTER SYSTEM SWITCH LOGFILE;
+
+System altered.
+
+SQL> 
+SQL> /* After the switch */
+SQL> SELECT group#, sequence#, status, archived FROM v$log ORDER BY group#;
+
+    GROUP#  SEQUENCE# STATUS     ARC
+---------- ---------- ---------- ---
+         1          3 ACTIVE     NO
+         2          4 CURRENT    NO
+
+SQL> 
+SQL> ALTER SYSTEM CHECKPOINT;
+
+System altered.
+
+SQL> 
+SQL> /* After the checkpoint */
+SQL> SELECT group#, sequence#, status, archived FROM v$log ORDER BY group#;
+
+    GROUP#  SEQUENCE# STATUS     ARC
+---------- ---------- ---------- ---
+         1          3 INACTIVE   NO
+         2          4 CURRENT    NO
+
+SQL> 
+SQL> SET ECHO OFF

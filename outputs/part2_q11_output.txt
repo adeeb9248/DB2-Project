@@ -1,0 +1,402 @@
+############################## SESSION 1 ##############################
+
+SQL*Plus: Release 11.2.0.2.0 Production on Sat Dec 26 19:42:22 2026
+
+Copyright (c) 1982, 2014, Oracle.  All rights reserved.
+
+SQL> Connected.
+SQL> SQL> 19:42:22 SQL> 19:42:22 SQL> 
+===== STEP 0. SESSION 1: my SID and the starting balances =====
+19:42:22 SQL> SELECT SYS_CONTEXT('USERENV', 'SID') AS my_sid FROM dual;
+
+MY_SID
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+92
+
+19:42:22 SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID IN (101, 102);
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       101	14550
+       102	 7600
+
+19:42:22 SQL> SET ECHO OFF
+19:42:22 SQL> 
+===== STEP 1. SESSION 1: debit 101 =====
+19:42:23 SQL> UPDATE Account SET Balance = Balance - 500 WHERE Account_ID = 101;
+
+1 row updated.
+
+19:42:23 SQL> SET ECHO OFF
+19:42:23 SQL> 
+===== STEP 3. SESSION 1: credit 102 (waits) =====
+19:42:23 SQL> UPDATE Account SET Balance = Balance + 500 WHERE Account_ID = 102;
+UPDATE Account SET Balance = Balance + 500 WHERE Account_ID = 102
+       *
+ERROR at line 1:
+ORA-00060: deadlock detected while waiting for resource
+
+
+19:42:29 SQL> SET ECHO OFF
+19:42:29 SQL> 
+===== STEP 6. ROLLBACK in the session that got ORA-00060 =====
+19:42:32 SQL> ROLLBACK;
+
+Rollback complete.
+
+19:42:32 SQL> SET ECHO OFF
+19:42:32 SQL> 
+===== STEP 8. Balances as in step 0 =====
+19:42:32 SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID IN (101, 102);
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       101	14550
+       102	 7600
+
+19:42:32 SQL> SET ECHO OFF
+19:42:32 SQL> 
+===== C1. The safe procedure =====
+19:42:33 SQL> BEGIN
+19:42:33   2  	FOR s IN (SELECT 1 FROM dual
+19:42:33   3  		  WHERE NOT EXISTS (SELECT 1 FROM user_sequences
+19:42:33   4  				    WHERE sequence_name = 'SEQ_SAFE_TRANSFER')) LOOP
+19:42:33   5  	  EXECUTE IMMEDIATE 'CREATE SEQUENCE seq_safe_transfer START WITH 900001';
+19:42:33   6  	END LOOP;
+19:42:33   7  END;
+19:42:33   8  /
+
+PL/SQL procedure successfully completed.
+
+19:42:33 SQL> 
+19:42:33 SQL> CREATE OR REPLACE PROCEDURE transfer_money_safe (
+19:42:33   2  	p_sender    IN Account.Account_ID%TYPE,
+19:42:33   3  	p_receiver  IN Account.Account_ID%TYPE,
+19:42:33   4  	p_amount    IN Account.Balance%TYPE
+19:42:33   5  ) IS
+19:42:33   6  	v_first     Account.Account_ID%TYPE;
+19:42:33   7  	v_second    Account.Account_ID%TYPE;
+19:42:33   8  	v_balance   Account.Balance%TYPE;
+19:42:33   9  
+19:42:33  10  	-- Locks one account row and checks that it exists
+19:42:33  11  	PROCEDURE lock_account (p_id IN Account.Account_ID%TYPE) IS
+19:42:33  12  	  v_found  Account.Balance%TYPE;
+19:42:33  13  	BEGIN
+19:42:33  14  	  SELECT Balance INTO v_found
+19:42:33  15  	  FROM	 Account WHERE Account_ID = p_id FOR UPDATE;
+19:42:33  16  	  IF p_id = p_sender THEN
+19:42:33  17  	    v_balance := v_found;
+19:42:33  18  	  END IF;
+19:42:33  19  	EXCEPTION
+19:42:33  20  	  WHEN NO_DATA_FOUND THEN
+19:42:33  21  	    RAISE_APPLICATION_ERROR(-20053, 'Account ' || p_id || ' does not exist');
+19:42:33  22  	END;
+19:42:33  23  BEGIN
+19:42:33  24  	SAVEPOINT before_transfer;
+19:42:33  25  
+19:42:33  26  	IF p_amount IS NULL OR p_amount <= 0 OR p_amount <> ROUND(p_amount, 2) THEN
+19:42:33  27  	  RAISE_APPLICATION_ERROR(-20051, 'The amount must be positive, with at most 2 decimals');
+19:42:33  28  	END IF;
+19:42:33  29  	IF p_sender IS NULL OR p_receiver IS NULL OR p_sender = p_receiver THEN
+19:42:33  30  	  RAISE_APPLICATION_ERROR(-20052, 'Sender and receiver must be two different accounts');
+19:42:33  31  	END IF;
+19:42:33  32  
+19:42:33  33  	-- Lock both rows, always the lowest Account_ID first.
+19:42:33  34  	-- This fixed order is what prevents ORA-00060.
+19:42:33  35  	v_first  := LEAST(p_sender, p_receiver);
+19:42:33  36  	v_second := GREATEST(p_sender, p_receiver);
+19:42:33  37  	lock_account(v_first);
+19:42:33  38  	lock_account(v_second);
+19:42:33  39  
+19:42:33  40  	IF v_balance < p_amount THEN
+19:42:33  41  	  RAISE_APPLICATION_ERROR(-20054, 'Not enough balance in account ' || p_sender);
+19:42:33  42  	END IF;
+19:42:33  43  
+19:42:33  44  	UPDATE Account SET Balance = Balance - p_amount WHERE Account_ID = p_sender;
+19:42:33  45  	UPDATE Account SET Balance = Balance + p_amount WHERE Account_ID = p_receiver;
+19:42:33  46  
+19:42:33  47  	INSERT INTO Transaction (Transaction_ID, Transaction_Date, Transaction_Type,
+19:42:33  48  				 Amount, Description, Sender_Account_ID, Receiver_Account_ID)
+19:42:33  49  	VALUES (seq_safe_transfer.NEXTVAL, SYSDATE, 'TRANSFER',
+19:42:33  50  		p_amount, 'Internal transfer (ordered locks)', p_sender, p_receiver);
+19:42:33  51  EXCEPTION
+19:42:33  52  	WHEN OTHERS THEN
+19:42:33  53  	  ROLLBACK TO before_transfer;
+19:42:33  54  	  RAISE;
+19:42:33  55  END;
+19:42:33  56  /
+
+Procedure created.
+
+19:42:33 SQL> SHOW ERRORS
+No errors.
+19:42:33 SQL> SET ECHO OFF
+19:42:33 SQL> 
+===== C2. SESSION 1: 500 from 101 to 102, no COMMIT yet =====
+19:42:33 SQL> BEGIN transfer_money_safe(101, 102, 500); END;
+19:42:33   2  /
+
+PL/SQL procedure successfully completed.
+
+19:42:33 SQL> SET ECHO OFF
+19:42:33 SQL> 
+===== C4. SESSION 1: COMMIT, which frees session 2 =====
+19:42:39 SQL> COMMIT;
+
+Commit complete.
+
+19:42:39 SQL> SET ECHO OFF
+19:42:39 SQL> 
+===== C6. Both transfers finished =====
+19:42:40 SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID IN (101, 102);
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       101	14350
+       102	 7800
+
+19:42:40 SQL> 
+19:42:40 SQL> SELECT Transaction_ID, Amount, Sender_Account_ID, Receiver_Account_ID
+19:42:40   2  FROM   Transaction
+19:42:40   3  WHERE  Transaction_ID >= 900001
+19:42:40   4  ORDER  BY Transaction_ID;
+
+TRANSACTION_ID	   AMOUNT SENDER_ACCOUNT_ID RECEIVER_ACCOUNT_ID
+-------------- ---------- ----------------- -------------------
+	900001	      500		101		    102
+	900002	      300		102		    101
+
+19:42:40 SQL> SET ECHO OFF
+19:42:40 SQL> 
+===== C7. The checks =====
+19:42:40 SQL> BEGIN transfer_money_safe(101, 102, 99999999); END;
+19:42:40   2  /
+BEGIN transfer_money_safe(101, 102, 99999999); END;
+*
+ERROR at line 1:
+ORA-20054: Not enough balance in account 101
+ORA-06512: at "HOMEWORKU.TRANSFER_MONEY_SAFE", line 54
+ORA-06512: at line 1
+
+
+19:42:40 SQL> BEGIN transfer_money_safe(101, 101, 50); END;
+19:42:40   2  /
+BEGIN transfer_money_safe(101, 101, 50); END;
+*
+ERROR at line 1:
+ORA-20052: Sender and receiver must be two different accounts
+ORA-06512: at "HOMEWORKU.TRANSFER_MONEY_SAFE", line 54
+ORA-06512: at line 1
+
+
+19:42:40 SQL> BEGIN transfer_money_safe(101, 999, 50); END;
+19:42:40   2  /
+BEGIN transfer_money_safe(101, 999, 50); END;
+*
+ERROR at line 1:
+ORA-20053: Account 999 does not exist
+ORA-06512: at "HOMEWORKU.TRANSFER_MONEY_SAFE", line 54
+ORA-06512: at line 1
+
+
+19:42:40 SQL> SET ECHO OFF
+19:42:40 SQL> 
+===== C8. Send the difference back =====
+19:42:40 SQL> BEGIN transfer_money_safe(102, 101, 200); END;
+19:42:40   2  /
+
+PL/SQL procedure successfully completed.
+
+19:42:40 SQL> COMMIT;
+
+Commit complete.
+
+19:42:40 SQL> SELECT Account_ID, Balance FROM Account WHERE Account_ID IN (101, 102);
+
+ACCOUNT_ID    BALANCE
+---------- ----------
+       101	14550
+       102	 7600
+
+19:42:40 SQL> SET ECHO OFF
+19:42:40 SQL> Disconnected from Oracle Database 11g Express Edition Release 11.2.0.2.0 - 64bit Production
+
+############################## SESSION 2 ##############################
+
+SQL*Plus: Release 11.2.0.2.0 Production on Sat Dec 26 19:42:22 2026
+
+Copyright (c) 1982, 2014, Oracle.  All rights reserved.
+
+SQL> Connected.
+SQL> SQL> 19:42:22 SQL> 19:42:22 SQL> 
+===== SESSION 2: my SID =====
+19:42:22 SQL> SELECT SYS_CONTEXT('USERENV', 'SID') AS my_sid FROM dual;
+
+MY_SID
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+122
+
+19:42:22 SQL> SET ECHO OFF
+19:42:22 SQL> 
+===== STEP 2. SESSION 2: debit 102 =====
+19:42:23 SQL> UPDATE Account SET Balance = Balance - 300 WHERE Account_ID = 102;
+
+1 row updated.
+
+19:42:23 SQL> SET ECHO OFF
+19:42:23 SQL> 
+===== STEP 5. SESSION 2: credit 101 (closes the circle) =====
+19:42:27 SQL> UPDATE Account SET Balance = Balance + 300 WHERE Account_ID = 101;
+
+1 row updated.
+
+19:42:32 SQL> SET ECHO OFF
+19:42:32 SQL> 
+===== STEP 7. ROLLBACK in the other session =====
+19:42:32 SQL> ROLLBACK;
+
+Rollback complete.
+
+19:42:32 SQL> SET ECHO OFF
+19:42:32 SQL> 
+===== C3. SESSION 2: 300 from 102 to 101 (waits) =====
+19:42:33 SQL> BEGIN transfer_money_safe(102, 101, 300); END;
+19:42:33   2  /
+
+PL/SQL procedure successfully completed.
+
+19:42:39 SQL> SET ECHO OFF
+19:42:39 SQL> 
+===== C5. SESSION 2: COMMIT =====
+19:42:40 SQL> COMMIT;
+
+Commit complete.
+
+19:42:40 SQL> SET ECHO OFF
+19:42:40 SQL> Disconnected from Oracle Database 11g Express Edition Release 11.2.0.2.0 - 64bit Production
+
+############################## DBA WINDOW (SYSDBA) ##############################
+
+SQL*Plus: Release 11.2.0.2.0 Production on Sat Dec 26 19:42:22 2026
+
+Copyright (c) 1982, 2014, Oracle.  All rights reserved.
+
+SQL> Connected.
+SQL> SQL> 19:42:22 SQL> 19:42:22 SQL> 19:42:22 SQL> 19:42:22 SQL> 19:42:22 SQL> 19:42:22 SQL> 19:42:22 SQL> 19:42:22 SQL> 19:42:22 SQL> 19:42:22 SQL> 19:42:22 SQL> 19:42:22 SQL> 
+===== STEP 4. B1 while session 1 waits =====
+19:42:27 SQL> SELECT w.sid		  AS waiting_sid,
+19:42:27   2  	     w.serial#		  AS waiting_serial,
+19:42:27   3  	     w.username 	  AS waiting_user,
+19:42:27   4  	     w.event,
+19:42:27   5  	     w.seconds_in_wait,
+19:42:27   6  	     b.sid		  AS blocking_sid,
+19:42:27   7  	     b.serial#		  AS blocking_serial,
+19:42:27   8  	     b.username 	  AS blocking_user,
+19:42:27   9  	     b.status		  AS blocking_status,
+19:42:27  10  	     o.object_name	  AS locked_table,
+19:42:27  11  	     q.sql_text 	  AS waiting_sql
+19:42:27  12  FROM   v$session w
+19:42:27  13  JOIN   v$session b	  ON b.sid	 = w.blocking_session
+19:42:27  14  LEFT   JOIN dba_objects o   ON o.object_id = w.row_wait_obj#
+19:42:27  15  LEFT   JOIN v$sql q	  ON q.sql_id	    = w.sql_id
+19:42:27  16  				 AND q.child_number = w.sql_child_number
+19:42:27  17  WHERE  w.blocking_session IS NOT NULL;
+
+WAITING_SID WAITING_SERIAL WAITING_USER EVENT			       SECONDS_IN_WAIT BLOCKING_SID BLOCKING_SERIAL BLOCKING_USER BLOCKING LOCKED_TABLE
+----------- -------------- ------------ ------------------------------ --------------- ------------ --------------- ------------- -------- ------------
+WAITING_SQL
+----------------------------------------------------------------------
+	 92		43 HOMEWORKU	enq: TX - row lock contention		     4		122		  1 HOMEWORKU	  INACTIVE ACCOUNT
+UPDATE Account SET Balance = Balance + 500 WHERE Account_ID = 102
+
+
+19:42:27 SQL> SET ECHO OFF
+19:42:27 SQL> 
+===== B2 while session 1 waits =====
+19:42:27 SQL> SELECT s.sid, s.serial#, s.username, s.program, o.object_name,
+19:42:27   2  	     DECODE(l.locked_mode, 2, 'Row share', 3, 'Row exclusive',
+19:42:27   3  				   4, 'Share', 5, 'Share row exclusive',
+19:42:27   4  				   6, 'Exclusive', l.locked_mode) AS lock_mode
+19:42:27   5  FROM   v$locked_object l
+19:42:27   6  JOIN   v$session s   ON s.sid	  = l.session_id
+19:42:27   7  JOIN   dba_objects o ON o.object_id = l.object_id
+19:42:27   8  WHERE  o.owner = 'HOMEWORKU'
+19:42:27   9  ORDER  BY s.sid, o.object_name;
+
+       SID    SERIAL# USERNAME	 PROGRAM	OBJECT_NAME    LOCK_MODE
+---------- ---------- ---------- -------------- -------------- --------------
+	92	   43 HOMEWORKU  sqlplus.exe	ACCOUNT        Row exclusive
+	92	   43 HOMEWORKU  sqlplus.exe	AUDIT_LOG      Row exclusive
+       122	    1 HOMEWORKU  sqlplus.exe	ACCOUNT        Row exclusive
+       122	    1 HOMEWORKU  sqlplus.exe	AUDIT_LOG      Row exclusive
+
+19:42:27 SQL> SET ECHO OFF
+19:42:27 SQL> 
+===== B1 after ORA-00060, before the ROLLBACK: the other session still waits =====
+19:42:32 SQL> SELECT w.sid		  AS waiting_sid,
+19:42:32   2  	     w.serial#		  AS waiting_serial,
+19:42:32   3  	     w.username 	  AS waiting_user,
+19:42:32   4  	     w.event,
+19:42:32   5  	     w.seconds_in_wait,
+19:42:32   6  	     b.sid		  AS blocking_sid,
+19:42:32   7  	     b.serial#		  AS blocking_serial,
+19:42:32   8  	     b.username 	  AS blocking_user,
+19:42:32   9  	     b.status		  AS blocking_status,
+19:42:32  10  	     o.object_name	  AS locked_table,
+19:42:32  11  	     q.sql_text 	  AS waiting_sql
+19:42:32  12  FROM   v$session w
+19:42:32  13  JOIN   v$session b	  ON b.sid	 = w.blocking_session
+19:42:32  14  LEFT   JOIN dba_objects o   ON o.object_id = w.row_wait_obj#
+19:42:32  15  LEFT   JOIN v$sql q	  ON q.sql_id	    = w.sql_id
+19:42:32  16  				 AND q.child_number = w.sql_child_number
+19:42:32  17  WHERE  w.blocking_session IS NOT NULL;
+
+WAITING_SID WAITING_SERIAL WAITING_USER EVENT			       SECONDS_IN_WAIT BLOCKING_SID BLOCKING_SERIAL BLOCKING_USER BLOCKING LOCKED_TABLE
+----------- -------------- ------------ ------------------------------ --------------- ------------ --------------- ------------- -------- ------------
+WAITING_SQL
+----------------------------------------------------------------------
+	122		 1 HOMEWORKU	enq: TX - row lock contention		     4		 92		 43 HOMEWORKU	  INACTIVE ACCOUNT
+UPDATE Account SET Balance = Balance + 300 WHERE Account_ID = 101
+
+
+19:42:32 SQL> SET ECHO OFF
+19:42:32 SQL> 
+===== B3. Trace folder =====
+19:42:33 SQL> SELECT value AS trace_folder FROM v$diag_info WHERE name = 'Diag Trace';
+
+TRACE_FOLDER
+------------------------------------------------------------
+C:\ORACLEXE\APP\ORACLE\diag\rdbms\xe\xe\trace
+
+19:42:33 SQL> SET ECHO OFF
+19:42:33 SQL> 
+===== C3. B1 while session 2 waits for row 101 =====
+19:42:39 SQL> SELECT w.sid		  AS waiting_sid,
+19:42:39   2  	     w.serial#		  AS waiting_serial,
+19:42:39   3  	     w.username 	  AS waiting_user,
+19:42:39   4  	     w.event,
+19:42:39   5  	     w.seconds_in_wait,
+19:42:39   6  	     b.sid		  AS blocking_sid,
+19:42:39   7  	     b.serial#		  AS blocking_serial,
+19:42:39   8  	     b.username 	  AS blocking_user,
+19:42:39   9  	     b.status		  AS blocking_status,
+19:42:39  10  	     o.object_name	  AS locked_table,
+19:42:39  11  	     q.sql_text 	  AS waiting_sql
+19:42:39  12  FROM   v$session w
+19:42:39  13  JOIN   v$session b	  ON b.sid	 = w.blocking_session
+19:42:39  14  LEFT   JOIN dba_objects o   ON o.object_id = w.row_wait_obj#
+19:42:39  15  LEFT   JOIN v$sql q	  ON q.sql_id	    = w.sql_id
+19:42:39  16  				 AND q.child_number = w.sql_child_number
+19:42:39  17  WHERE  w.blocking_session IS NOT NULL;
+
+WAITING_SID WAITING_SERIAL WAITING_USER EVENT			       SECONDS_IN_WAIT BLOCKING_SID BLOCKING_SERIAL BLOCKING_USER BLOCKING LOCKED_TABLE
+----------- -------------- ------------ ------------------------------ --------------- ------------ --------------- ------------- -------- ------------
+WAITING_SQL
+----------------------------------------------------------------------
+	122		 1 HOMEWORKU	enq: TX - row lock contention		     6		 92		 43 HOMEWORKU	  INACTIVE ACCOUNT
+SELECT BALANCE FROM ACCOUNT WHERE ACCOUNT_ID = :B1 FOR UPDATE
+
+
+19:42:39 SQL> SET ECHO OFF
+19:42:39 SQL> Disconnected from Oracle Database 11g Express Edition Release 11.2.0.2.0 - 64bit Production
+

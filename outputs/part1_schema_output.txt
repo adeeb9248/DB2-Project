@@ -1,0 +1,949 @@
+USER is "HOMEWORKU"
+
+===== Q10: CREATE THE TABLES =====
+SQL> 
+SQL> CREATE TABLE Branch (
+  2    Branch_ID    NUMBER(6)	   CONSTRAINT pk_branch PRIMARY KEY,
+  3    Branch_Code  VARCHAR2(10)   NOT NULL CONSTRAINT uq_branch_code UNIQUE,
+  4    Address	    VARCHAR2(100)  NOT NULL,
+  5    Phone	    VARCHAR2(20)
+  6  );
+
+Table created.
+
+SQL> 
+SQL> CREATE TABLE Employee (
+  2    Employee_ID  NUMBER(6)	  CONSTRAINT pk_employee PRIMARY KEY,
+  3    First_Name   VARCHAR2(30)  NOT NULL,
+  4    Last_Name    VARCHAR2(30)  NOT NULL,
+  5    Position     VARCHAR2(30)  NOT NULL,
+  6    Branch_ID    NUMBER(6)	  NOT NULL
+  7  	 CONSTRAINT fk_employee_branch REFERENCES Branch (Branch_ID)
+  8  );
+
+Table created.
+
+SQL> 
+SQL> CREATE TABLE Customer (
+  2    Customer_ID    NUMBER(6)     CONSTRAINT pk_customer PRIMARY KEY,
+  3    First_Name     VARCHAR2(30)  NOT NULL,
+  4    Last_Name      VARCHAR2(30)  NOT NULL,
+  5    Date_of_Birth  DATE	    NOT NULL,
+  6    Address	      VARCHAR2(100),
+  7    Phone	      VARCHAR2(20),
+  8    Email	      VARCHAR2(60)
+  9  );
+
+Table created.
+
+SQL> 
+SQL> CREATE TABLE Account (
+  2    Account_ID      NUMBER(6)     CONSTRAINT pk_account PRIMARY KEY,
+  3    Account_Number  VARCHAR2(20)  NOT NULL CONSTRAINT uq_account_number UNIQUE,
+  4    Account_Type    VARCHAR2(10)  NOT NULL
+  5  	 CONSTRAINT ck_account_type
+  6  	 CHECK (Account_Type IN ('CHECKING', 'SAVINGS', 'BUSINESS')),
+  7    Balance	       NUMBER(14,2)  DEFAULT 0 NOT NULL
+  8  	 CONSTRAINT ck_account_balance CHECK (Balance >= 0),
+  9    Opening_Date    DATE	     DEFAULT SYSDATE NOT NULL,
+ 10    Branch_ID       NUMBER(6)     NOT NULL
+ 11  	 CONSTRAINT fk_account_branch REFERENCES Branch (Branch_ID)
+ 12  );
+
+Table created.
+
+SQL> 
+SQL> CREATE TABLE Customer_Account (
+  2    Customer_ID	NUMBER(6)
+  3  	 CONSTRAINT fk_custacc_customer REFERENCES Customer (Customer_ID),
+  4    Account_ID	NUMBER(6)
+  5  	 CONSTRAINT fk_custacc_account REFERENCES Account (Account_ID),
+  6    Ownership_Share	NUMBER(5,4)  DEFAULT 1 NOT NULL
+  7  	 CONSTRAINT ck_custacc_share
+  8  	 CHECK (Ownership_Share > 0 AND Ownership_Share <= 1),
+  9    CONSTRAINT pk_customer_account PRIMARY KEY (Customer_ID, Account_ID)
+ 10  );
+
+Table created.
+
+SQL> 
+SQL> CREATE TABLE Card (
+  2    Card_ID		NUMBER(6)     CONSTRAINT pk_card PRIMARY KEY,
+  3    Card_Number	VARCHAR2(16)  NOT NULL CONSTRAINT uq_card_number UNIQUE,
+  4    Card_Type	VARCHAR2(10)  NOT NULL
+  5  	 CONSTRAINT ck_card_type CHECK (Card_Type IN ('DEBIT', 'CREDIT')),
+  6    Expiration_Date	DATE	      NOT NULL,
+  7    CVV_Code 	VARCHAR2(3)   NOT NULL,
+  8    Issue_Date	DATE	      NOT NULL,
+  9    Card_Status	VARCHAR2(10)  DEFAULT 'ACTIVE' NOT NULL
+ 10  	 CONSTRAINT ck_card_status
+ 11  	 CHECK (Card_Status IN ('ACTIVE', 'BLOCKED', 'EXPIRED')),
+ 12    Account_ID	NUMBER(6)     NOT NULL
+ 13  	 CONSTRAINT fk_card_account REFERENCES Account (Account_ID),
+ 14    Customer_ID	NUMBER(6)     NOT NULL
+ 15  	 CONSTRAINT fk_card_customer REFERENCES Customer (Customer_ID),
+ 16    CONSTRAINT ck_card_dates CHECK (Expiration_Date > Issue_Date)
+ 17  );
+
+Table created.
+
+SQL> 
+SQL> CREATE TABLE Loan (
+  2    Loan_ID		 NUMBER(6)     CONSTRAINT pk_loan PRIMARY KEY,
+  3    Loan_Amount	 NUMBER(14,2)  NOT NULL
+  4  	 CONSTRAINT ck_loan_amount CHECK (Loan_Amount > 0),
+  5    Interest_Rate	 NUMBER(5,2)   NOT NULL
+  6  	 CONSTRAINT ck_loan_rate CHECK (Interest_Rate >= 0),
+  7    Term		 NUMBER(3)     NOT NULL
+  8  	 CONSTRAINT ck_loan_term CHECK (Term > 0),
+  9    Application_Date  DATE	       DEFAULT SYSDATE NOT NULL,
+ 10    Approval_Status	 VARCHAR2(10)  DEFAULT 'PENDING' NOT NULL
+ 11  	 CONSTRAINT ck_loan_status
+ 12  	 CHECK (Approval_Status IN ('PENDING', 'APPROVED', 'REJECTED')),
+ 13    Customer_ID	 NUMBER(6)     NOT NULL
+ 14  	 CONSTRAINT fk_loan_customer REFERENCES Customer (Customer_ID)
+ 15  );
+
+Table created.
+
+SQL> 
+SQL> CREATE TABLE Loan_Payment (
+  2    Payment_ID	     NUMBER(6)	   CONSTRAINT pk_loan_payment PRIMARY KEY,
+  3    Loan_ID		     NUMBER(6)	   NOT NULL
+  4  	 CONSTRAINT fk_payment_loan REFERENCES Loan (Loan_ID),
+  5    Customer_ID	     NUMBER(6)	   NOT NULL
+  6  	 CONSTRAINT fk_payment_customer REFERENCES Customer (Customer_ID),
+  7    Account_ID	     NUMBER(6)	   NOT NULL
+  8  	 CONSTRAINT fk_payment_account REFERENCES Account (Account_ID),
+  9    Payment_Date	     DATE	   DEFAULT SYSDATE NOT NULL,
+ 10    Payment_Amount	     NUMBER(14,2)  NOT NULL
+ 11  	 CONSTRAINT ck_payment_amount CHECK (Payment_Amount > 0),
+ 12    Remaining_Balance     NUMBER(14,2)  NOT NULL
+ 13  	 CONSTRAINT ck_payment_remaining CHECK (Remaining_Balance >= 0),
+ 14    Payment_Status	     VARCHAR2(10)  DEFAULT 'PAID' NOT NULL
+ 15  	 CONSTRAINT ck_payment_status CHECK (Payment_Status IN ('PAID', 'LATE')),
+ 16    Late_Fee 	     NUMBER(10,2)
+ 17  	 CONSTRAINT ck_payment_fee CHECK (Late_Fee >= 0),
+ 18    Account_Cut_Off_Date  DATE	   NOT NULL
+ 19  );
+
+Table created.
+
+SQL> 
+SQL> CREATE TABLE External_Customer (
+  2    ECustomer_ID    NUMBER(6)     CONSTRAINT pk_external_customer PRIMARY KEY,
+  3    First_Name      VARCHAR2(30)  NOT NULL,
+  4    Last_Name       VARCHAR2(30)  NOT NULL,
+  5    Bank_Name       VARCHAR2(60)  NOT NULL,
+  6    IBAN_Number     VARCHAR2(34)  NOT NULL,
+  7    Account_Number  VARCHAR2(20)  NOT NULL
+  8  );
+
+Table created.
+
+SQL> 
+SQL> CREATE TABLE Transaction (
+  2    Transaction_ID	    NUMBER(8)	  CONSTRAINT pk_transaction PRIMARY KEY,
+  3    Transaction_Date     DATE	  DEFAULT SYSDATE NOT NULL,
+  4    Transaction_Type     VARCHAR2(10)  NOT NULL
+  5  	 CONSTRAINT ck_trans_type
+  6  	 CHECK (Transaction_Type IN ('WITHDRAWAL', 'TRANSFER', 'DEPOSIT')),
+  7    Amount		    NUMBER(14,2)  NOT NULL
+  8  	 CONSTRAINT ck_trans_amount CHECK (Amount > 0),
+  9    Description	    VARCHAR2(200),
+ 10    Sender_Account_ID    NUMBER(6)	  NOT NULL
+ 11  	 CONSTRAINT fk_trans_sender REFERENCES Account (Account_ID),
+ 12    Receiver_Account_ID  NUMBER(6)
+ 13  	 CONSTRAINT fk_trans_receiver REFERENCES Account (Account_ID),
+ 14    ECustomer_ID	    NUMBER(6)
+ 15  	 CONSTRAINT fk_trans_ecustomer REFERENCES External_Customer (ECustomer_ID),
+ 16    Card_ID		    NUMBER(6)
+ 17  	 CONSTRAINT fk_trans_card REFERENCES Card (Card_ID),
+ 18    Employee_ID	    NUMBER(6)
+ 19  	 CONSTRAINT fk_trans_employee REFERENCES Employee (Employee_ID),
+ 20    CONSTRAINT ck_trans_accounts CHECK (Receiver_Account_ID <> Sender_Account_ID),
+ 21    CONSTRAINT ck_trans_target CHECK (
+ 22  	    (Transaction_Type = 'TRANSFER'
+ 23  	     AND Receiver_Account_ID IS NOT NULL AND ECustomer_ID IS NULL)
+ 24  	 OR (Transaction_Type = 'TRANSFER'
+ 25  	     AND Receiver_Account_ID IS NULL AND ECustomer_ID IS NOT NULL)
+ 26  	 OR (Transaction_Type IN ('WITHDRAWAL', 'DEPOSIT')
+ 27  	     AND Receiver_Account_ID IS NULL AND ECustomer_ID IS NULL))
+ 28  );
+
+Table created.
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q10: TABLES AND CONSTRAINTS =====
+SQL> 
+SQL> /* EXPECT 10 rows, all in HOMEWORKTS */
+SQL> COLUMN table_name FORMAT A20
+SQL> SELECT table_name, tablespace_name FROM user_tables ORDER BY table_name;
+
+TABLE_NAME           TABLESPACE_NAME
+-------------------- ------------------------------
+ACCOUNT              HOMEWORKTS
+BRANCH               HOMEWORKTS
+CARD                 HOMEWORKTS
+CUSTOMER             HOMEWORKTS
+CUSTOMER_ACCOUNT     HOMEWORKTS
+EMPLOYEE             HOMEWORKTS
+EXTERNAL_CUSTOMER    HOMEWORKTS
+LOAN                 HOMEWORKTS
+LOAN_PAYMENT         HOMEWORKTS
+TRANSACTION          HOMEWORKTS
+
+10 rows selected.
+
+SQL> 
+SQL> /* EXPECT a primary key for each table. CHECKS includes the NOT NULLs. */
+SQL> SELECT table_name,
+  2  	    SUM(DECODE(constraint_type, 'P', 1, 0)) AS primary_keys,
+  3  	    SUM(DECODE(constraint_type, 'R', 1, 0)) AS foreign_keys,
+  4  	    SUM(DECODE(constraint_type, 'U', 1, 0)) AS uniques,
+  5  	    SUM(DECODE(constraint_type, 'C', 1, 0)) AS checks
+  6  FROM   user_constraints
+  7  GROUP  BY table_name
+  8  ORDER  BY table_name;
+
+TABLE_NAME           PRIMARY_KEYS FOREIGN_KEYS    UNIQUES     CHECKS
+-------------------- ------------ ------------ ---------- ----------
+ACCOUNT                         1            1          1          7
+BRANCH                          1            0          1          2
+CARD                            1            2          1         11
+CUSTOMER                        1            0          0          3
+CUSTOMER_ACCOUNT                1            2          0          2
+EMPLOYEE                        1            1          0          4
+EXTERNAL_CUSTOMER               1            0          0          5
+LOAN                            1            1          0         10
+LOAN_PAYMENT                    1            3          0         12
+TRANSACTION                     1            5          0          8
+
+10 rows selected.
+
+SQL> 
+SQL> /* EXPECT 15 foreign keys */
+SQL> COLUMN fk_name	 FORMAT A22
+SQL> COLUMN child_table  FORMAT A18
+SQL> COLUMN child_column FORMAT A20
+SQL> COLUMN parent_table FORMAT A18
+SQL> SELECT c.constraint_name AS fk_name, c.table_name AS child_table,
+  2  	    cc.column_name AS child_column, p.table_name AS parent_table
+  3  FROM   user_constraints c
+  4  JOIN   user_cons_columns cc ON cc.constraint_name = c.constraint_name
+  5  JOIN   user_constraints p	 ON p.constraint_name  = c.r_constraint_name
+  6  WHERE  c.constraint_type = 'R'
+  7  ORDER  BY c.table_name, c.constraint_name;
+
+FK_NAME                CHILD_TABLE        CHILD_COLUMN         PARENT_TABLE
+---------------------- ------------------ -------------------- ------------------
+FK_ACCOUNT_BRANCH      ACCOUNT            BRANCH_ID            BRANCH
+FK_CARD_ACCOUNT        CARD               ACCOUNT_ID           ACCOUNT
+FK_CARD_CUSTOMER       CARD               CUSTOMER_ID          CUSTOMER
+FK_CUSTACC_ACCOUNT     CUSTOMER_ACCOUNT   ACCOUNT_ID           ACCOUNT
+FK_CUSTACC_CUSTOMER    CUSTOMER_ACCOUNT   CUSTOMER_ID          CUSTOMER
+FK_EMPLOYEE_BRANCH     EMPLOYEE           BRANCH_ID            BRANCH
+FK_LOAN_CUSTOMER       LOAN               CUSTOMER_ID          CUSTOMER
+FK_PAYMENT_ACCOUNT     LOAN_PAYMENT       ACCOUNT_ID           ACCOUNT
+FK_PAYMENT_CUSTOMER    LOAN_PAYMENT       CUSTOMER_ID          CUSTOMER
+FK_PAYMENT_LOAN        LOAN_PAYMENT       LOAN_ID              LOAN
+FK_TRANS_CARD          TRANSACTION        CARD_ID              CARD
+FK_TRANS_ECUSTOMER     TRANSACTION        ECUSTOMER_ID         EXTERNAL_CUSTOMER
+FK_TRANS_EMPLOYEE      TRANSACTION        EMPLOYEE_ID          EMPLOYEE
+FK_TRANS_RECEIVER      TRANSACTION        RECEIVER_ACCOUNT_ID  ACCOUNT
+FK_TRANS_SENDER        TRANSACTION        SENDER_ACCOUNT_ID    ACCOUNT
+
+15 rows selected.
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== Q10: TEST DATA =====
+SQL> 
+SQL> /* Branch 4 has no accounts and no employees, which the ERD allows */
+SQL> INSERT INTO Branch VALUES (1, 'DAM01', 'Baghdad Street, Damascus', '011-5550101');
+
+1 row created.
+
+SQL> INSERT INTO Branch VALUES (2, 'DAM02', 'Mezzeh Highway, Damascus', '011-5550102');
+
+1 row created.
+
+SQL> INSERT INTO Branch VALUES (3, 'ALP01', 'Faisal Street, Aleppo', '021-5550103');
+
+1 row created.
+
+SQL> INSERT INTO Branch VALUES (4, 'HMS01', 'Hamra Street, Homs', '031-5550104');
+
+1 row created.
+
+SQL> 
+SQL> INSERT INTO Employee VALUES (1, 'Majd', 'Sabbagh', 'Branch Manager', 1);
+
+1 row created.
+
+SQL> INSERT INTO Employee VALUES (2, 'Dima', 'Qassem', 'Teller', 1);
+
+1 row created.
+
+SQL> INSERT INTO Employee VALUES (3, 'Wael', 'Hamdan', 'Teller', 2);
+
+1 row created.
+
+SQL> INSERT INTO Employee VALUES (4, 'Salma', 'Barakat', 'Loan Officer', 2);
+
+1 row created.
+
+SQL> INSERT INTO Employee VALUES (5, 'Ziad', 'Obeid', 'Teller', 3);
+
+1 row created.
+
+SQL> 
+SQL> INSERT INTO Customer VALUES (1, 'Omar', 'Haddad', DATE '1985-04-12', 'Malki, Damascus', '0930000001', 'omar.haddad@example.com');
+
+1 row created.
+
+SQL> INSERT INTO Customer VALUES (2, 'Lina', 'Khoury', DATE '1990-09-23', 'Bab Touma, Damascus', '0930000002', 'lina.khoury@example.com');
+
+1 row created.
+
+SQL> INSERT INTO Customer VALUES (3, 'Sami', 'Nassar', DATE '1978-01-30', 'Mezzeh, Damascus', '0930000003', 'sami.nassar@example.com');
+
+1 row created.
+
+SQL> INSERT INTO Customer VALUES (4, 'Rana', 'Saleh', DATE '1995-06-17', 'Kafr Sousa, Damascus', '0930000004', 'rana.saleh@example.com');
+
+1 row created.
+
+SQL> INSERT INTO Customer VALUES (5, 'Fadi', 'Aswad', DATE '1988-11-05', 'Aziziyeh, Aleppo', '0930000005', 'fadi.aswad@example.com');
+
+1 row created.
+
+SQL> INSERT INTO Customer VALUES (6, 'Hala', 'Mansour', DATE '1992-03-08', 'Furqan, Aleppo', '0930000006', 'hala.mansour@example.com');
+
+1 row created.
+
+SQL> INSERT INTO Customer VALUES (7, 'Karim', 'Darwish', DATE '1983-07-21', 'Muhajirin, Damascus', '0930000007', 'karim.darwish@example.com');
+
+1 row created.
+
+SQL> INSERT INTO Customer VALUES (8, 'Nour', 'Shami', DATE '1999-12-02', 'Shaalan, Damascus', '0930000008', 'nour.shami@example.com');
+
+1 row created.
+
+SQL> 
+SQL> INSERT INTO Account VALUES (101, 'ACC-000101', 'CHECKING', 14550, DATE '2024-01-10', 1);
+
+1 row created.
+
+SQL> INSERT INTO Account VALUES (102, 'ACC-000102', 'CHECKING',  7600, DATE '2024-02-15', 1);
+
+1 row created.
+
+SQL> INSERT INTO Account VALUES (103, 'ACC-000103', 'SAVINGS',	 5700, DATE '2024-03-01', 1);
+
+1 row created.
+
+SQL> INSERT INTO Account VALUES (104, 'ACC-000104', 'CHECKING', 20500, DATE '2024-05-20', 2);
+
+1 row created.
+
+SQL> INSERT INTO Account VALUES (105, 'ACC-000105', 'SAVINGS',	 5600, DATE '2024-06-11', 2);
+
+1 row created.
+
+SQL> INSERT INTO Account VALUES (106, 'ACC-000106', 'CHECKING', 11000, DATE '2024-09-02', 3);
+
+1 row created.
+
+SQL> INSERT INTO Account VALUES (107, 'ACC-000107', 'CHECKING',  2275, DATE '2025-01-15', 3);
+
+1 row created.
+
+SQL> INSERT INTO Account VALUES (108, 'ACC-000108', 'CHECKING',  1250, DATE '2025-02-10', 2);
+
+1 row created.
+
+SQL> INSERT INTO Account VALUES (109, 'ACC-000109', 'SAVINGS',	 1300, DATE '2025-03-05', 1);
+
+1 row created.
+
+SQL> INSERT INTO Account VALUES (110, 'ACC-000110', 'BUSINESS', 33000, DATE '2025-04-22', 3);
+
+1 row created.
+
+SQL> 
+SQL> /* Shares of one account must add up to 1 */
+SQL> INSERT INTO Customer_Account VALUES (1, 101, 1);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (2, 102, 1);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (1, 103, 0.6);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (2, 103, 0.4);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (3, 104, 1);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (4, 105, 0.5);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (5, 105, 0.5);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (5, 106, 1);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (6, 107, 1);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (7, 108, 1);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (8, 109, 1);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (6, 110, 0.5);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (7, 110, 0.3);
+
+1 row created.
+
+SQL> INSERT INTO Customer_Account VALUES (8, 110, 0.2);
+
+1 row created.
+
+SQL> 
+SQL> /* ID, number, type, expiration, CVV, issue, status, account, customer */
+SQL> INSERT INTO Card VALUES (201, '4000000000000201', 'DEBIT',  DATE '2029-06-30', '111', DATE '2025-06-15', 'ACTIVE',  101, 1);
+
+1 row created.
+
+SQL> INSERT INTO Card VALUES (202, '4000000000000202', 'DEBIT',  DATE '2028-12-31', '222', DATE '2024-12-10', 'ACTIVE',  102, 2);
+
+1 row created.
+
+SQL> INSERT INTO Card VALUES (203, '4000000000000203', 'DEBIT',  DATE '2029-03-31', '333', DATE '2025-03-12', 'ACTIVE',  103, 1);
+
+1 row created.
+
+SQL> INSERT INTO Card VALUES (204, '4000000000000204', 'DEBIT',  DATE '2028-09-30', '444', DATE '2024-09-18', 'BLOCKED', 103, 2);
+
+1 row created.
+
+SQL> INSERT INTO Card VALUES (205, '4000000000000205', 'DEBIT',  DATE '2025-08-31', '555', DATE '2024-08-20', 'EXPIRED', 104, 3);
+
+1 row created.
+
+SQL> INSERT INTO Card VALUES (206, '4000000000000206', 'DEBIT',  DATE '2026-05-31', '666', DATE '2024-07-01', 'ACTIVE',  105, 4);
+
+1 row created.
+
+SQL> INSERT INTO Card VALUES (207, '4000000000000207', 'CREDIT', DATE '2030-01-31', '777', DATE '2026-01-14', 'ACTIVE',  106, 5);
+
+1 row created.
+
+SQL> INSERT INTO Card VALUES (208, '4000000000000208', 'DEBIT',  DATE '2029-02-28', '888', DATE '2025-02-05', 'BLOCKED', 107, 6);
+
+1 row created.
+
+SQL> 
+SQL> /* ID, amount, yearly rate, months, application date, status, customer */
+SQL> INSERT INTO Loan VALUES (301, 12000, 5.5, 24, DATE '2026-07-20', 'APPROVED', 1);
+
+1 row created.
+
+SQL> INSERT INTO Loan VALUES (302,  6000, 6,   12, DATE '2026-07-25', 'APPROVED', 2);
+
+1 row created.
+
+SQL> INSERT INTO Loan VALUES (303, 20000, 5,   36, DATE '2026-06-28', 'APPROVED', 3);
+
+1 row created.
+
+SQL> INSERT INTO Loan VALUES (304,  5000, 7,	6, DATE '2026-05-15', 'APPROVED', 4);
+
+1 row created.
+
+SQL> INSERT INTO Loan VALUES (305,  8000, 6.5, 18, DATE '2026-11-20', 'APPROVED', 5);
+
+1 row created.
+
+SQL> INSERT INTO Loan VALUES (306, 15000, 5.5, 36, DATE '2026-12-15', 'PENDING',  6);
+
+1 row created.
+
+SQL> INSERT INTO Loan VALUES (307, 10000, 8,   24, DATE '2026-10-05', 'REJECTED', 7);
+
+1 row created.
+
+SQL> INSERT INTO Loan VALUES (308,  3000, 6,	6, DATE '2026-09-01', 'APPROVED', 5);
+
+1 row created.
+
+SQL> 
+SQL> /* ID, loan, customer, account, paid on, amount, remaining, status, fee, due */
+SQL> INSERT INTO Loan_Payment VALUES (401, 301, 1, 101, DATE '2026-09-01', 1000, 11000, 'PAID', NULL, DATE '2026-09-05');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (402, 301, 1, 101, DATE '2026-10-04', 1000, 10000, 'PAID', NULL, DATE '2026-10-05');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (403, 301, 1, 103, DATE '2026-11-12', 1000,  9000, 'LATE',   25, DATE '2026-11-05');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (404, 302, 2, 102, DATE '2026-09-09',  500,  5500, 'PAID', NULL, DATE '2026-09-10');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (405, 302, 2, 102, DATE '2026-10-18',  500,  5000, 'LATE',   40, DATE '2026-10-10');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (406, 302, 2, 102, DATE '2026-11-25',  500,  4500, 'LATE',   60, DATE '2026-11-10');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (407, 303, 3, 104, DATE '2026-08-14',  800, 19200, 'PAID', NULL, DATE '2026-08-15');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (408, 303, 3, 104, DATE '2026-09-20',  800, 18400, 'LATE',   50, DATE '2026-09-15');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (409, 303, 3, 104, DATE '2026-10-15',  800, 17600, 'PAID',    0, DATE '2026-10-15');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (410, 303, 3, 104, DATE '2026-11-28',  800, 16800, 'LATE',   75, DATE '2026-11-15');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (411, 304, 4, 105, DATE '2026-07-01', 2500,  2500, 'PAID', NULL, DATE '2026-07-01');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (412, 304, 4, 105, DATE '2026-08-06', 2500,     0, 'LATE',   15, DATE '2026-08-01');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (413, 308, 5, 106, DATE '2026-10-20', 1000,  2000, 'PAID', NULL, DATE '2026-10-20');
+
+1 row created.
+
+SQL> INSERT INTO Loan_Payment VALUES (414, 308, 5, 106, DATE '2026-11-19', 1000,  1000, 'PAID', NULL, DATE '2026-11-20');
+
+1 row created.
+
+SQL> 
+SQL> INSERT INTO External_Customer VALUES (1, 'Tarek', 'Zein', 'Example Bank Amman', 'TEST00EXTERNAL0000000001', 'EXT-0001');
+
+1 row created.
+
+SQL> INSERT INTO External_Customer VALUES (2, 'Maya', 'Fares', 'Example Bank Beirut', 'TEST00EXTERNAL0000000002', 'EXT-0002');
+
+1 row created.
+
+SQL> INSERT INTO External_Customer VALUES (3, 'Bassel', 'Rifai', 'Example Bank Dubai', 'TEST00EXTERNAL0000000003', 'EXT-0003');
+
+1 row created.
+
+SQL> 
+SQL> /* ID, date, type, amount, description,
+SQL> 	sender, receiver, external customer, card, employee */
+SQL> INSERT INTO Transaction VALUES (501, DATE '2024-01-10', 'DEPOSIT',     5000, 'Opening deposit', 101, NULL, NULL, NULL, 2);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (502, DATE '2024-02-15', 'DEPOSIT',     3000, 'Opening deposit', 102, NULL, NULL, NULL, 2);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (503, DATE '2024-03-01', 'DEPOSIT',     8000, 'Opening deposit', 103, NULL, NULL, NULL, 2);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (504, DATE '2024-05-20', 'DEPOSIT',     4000, 'Opening deposit', 104, NULL, NULL, NULL, 3);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (505, DATE '2024-06-11', 'DEPOSIT',     6000, 'Opening deposit', 105, NULL, NULL, NULL, 3);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (506, DATE '2024-09-02', 'DEPOSIT',     2500, 'Opening deposit', 106, NULL, NULL, NULL, 5);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (507, DATE '2025-01-15', 'DEPOSIT',     1500, 'Opening deposit', 107, NULL, NULL, NULL, 5);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (508, DATE '2025-02-10', 'DEPOSIT',      900, 'Opening deposit', 108, NULL, NULL, NULL, 3);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (509, DATE '2025-03-05', 'DEPOSIT',      700, 'Opening deposit', 109, NULL, NULL, NULL, 2);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (510, DATE '2025-04-22', 'DEPOSIT',    20000, 'Opening deposit', 110, NULL, NULL, NULL, 5);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (511, DATE '2026-08-03', 'DEPOSIT',    12000, 'Loan 301 paid out', 101, NULL, NULL, NULL, 4);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (512, DATE '2026-08-05', 'DEPOSIT',     6000, 'Loan 302 paid out', 102, NULL, NULL, NULL, 4);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (513, DATE '2026-07-10', 'DEPOSIT',    20000, 'Loan 303 paid out', 104, NULL, NULL, NULL, 4);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (514, DATE '2026-06-01', 'DEPOSIT',     5000, 'Loan 304 paid out', 105, NULL, NULL, NULL, 4);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (515, DATE '2026-12-01', 'DEPOSIT',     8000, 'Loan 305 paid out', 106, NULL, NULL, NULL, 4);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (516, DATE '2026-09-15', 'DEPOSIT',     3000, 'Loan 308 paid out', 106, NULL, NULL, NULL, 4);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (517, DATE '2026-12-10', 'DEPOSIT',    15000, 'Large cash deposit', 110, NULL, NULL, NULL, 5);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (518, DATE '2026-11-03', 'WITHDRAWAL',   200, 'ATM withdrawal', 101, NULL, NULL, 201, NULL);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (519, DATE '2026-11-08', 'WITHDRAWAL',   150, 'ATM withdrawal', 102, NULL, NULL, 202, NULL);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (520, DATE '2025-03-14', 'WITHDRAWAL',   300, 'ATM withdrawal before the card expired', 104, NULL, NULL, 205, NULL);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (521, DATE '2026-03-20', 'WITHDRAWAL',   400, 'ATM withdrawal before the card expired', 105, NULL, NULL, 206, NULL);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (522, DATE '2026-11-15', 'TRANSFER',     250, 'Internal transfer', 101, 102, NULL, NULL, 2);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (523, DATE '2026-10-07', 'TRANSFER',    1200, 'Internal transfer', 103, 107, NULL, NULL, 2);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (524, DATE '2026-12-12', 'TRANSFER',    2000, 'Supplier payment to another bank', 110, NULL, 1, NULL, 5);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (525, DATE '2026-12-05', 'TRANSFER',     500, 'Transfer to another bank', 106, NULL, 2, NULL, NULL);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (526, DATE '2026-11-21', 'WITHDRAWAL',   100, 'ATM withdrawal', 103, NULL, NULL, 203, NULL);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (527, DATE '2026-11-30', 'TRANSFER',     350, 'Internal transfer', 107, 108, NULL, NULL, NULL);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (528, DATE '2026-12-03', 'DEPOSIT',      600, 'Cash deposit', 109, NULL, NULL, NULL, 2);
+
+1 row created.
+
+SQL> INSERT INTO Transaction VALUES (529, DATE '2026-08-20', 'WITHDRAWAL',    75, 'ATM withdrawal before the card was blocked', 107, NULL, NULL, 208, NULL);
+
+1 row created.
+
+SQL> 
+SQL> COMMIT;
+
+Commit complete.
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== CHECK 1: ROW COUNTS =====
+SQL> 
+SQL> 	       SELECT 'Branch' AS table_name, COUNT(*) AS row_count FROM Branch
+  2  UNION ALL SELECT 'Employee',	   COUNT(*) FROM Employee
+  3  UNION ALL SELECT 'Customer',	   COUNT(*) FROM Customer
+  4  UNION ALL SELECT 'Account',	   COUNT(*) FROM Account
+  5  UNION ALL SELECT 'Customer_Account',  COUNT(*) FROM Customer_Account
+  6  UNION ALL SELECT 'Card',		   COUNT(*) FROM Card
+  7  UNION ALL SELECT 'Loan',		   COUNT(*) FROM Loan
+  8  UNION ALL SELECT 'Loan_Payment',	   COUNT(*) FROM Loan_Payment
+  9  UNION ALL SELECT 'External_Customer', COUNT(*) FROM External_Customer
+ 10  UNION ALL SELECT 'Transaction',	   COUNT(*) FROM Transaction;
+
+TABLE_NAME            ROW_COUNT
+-------------------- ----------
+Branch                        4
+Employee                      5
+Customer                      8
+Account                      10
+Customer_Account             14
+Card                          8
+Loan                          8
+Loan_Payment                 14
+External_Customer             3
+Transaction                  29
+
+10 rows selected.
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== CHECK 2: SPECIAL CASES FOR PART 2 =====
+SQL> 
+SQL> COLUMN test_case FORMAT A45
+SQL> SELECT 'Accounts 101 and 102' AS test_case, COUNT(*) AS found
+  2  FROM   Account WHERE Account_ID IN (101, 102)
+  3  UNION ALL
+  4  SELECT 'Shared accounts', COUNT(*)
+  5  FROM   (SELECT Account_ID FROM Customer_Account
+  6  	     GROUP BY Account_ID HAVING COUNT(*) > 1)
+  7  UNION ALL
+  8  SELECT 'Valid cards', COUNT(*) FROM Card
+  9  WHERE  Card_Status = 'ACTIVE' AND Expiration_Date >= TRUNC(SYSDATE)
+ 10  UNION ALL
+ 11  SELECT 'Blocked cards', COUNT(*) FROM Card WHERE Card_Status = 'BLOCKED'
+ 12  UNION ALL
+ 13  SELECT 'Cards past their expiration date', COUNT(*) FROM Card
+ 14  WHERE  Expiration_Date < TRUNC(SYSDATE)
+ 15  UNION ALL
+ 16  SELECT 'Approved loans not fully paid', COUNT(*) FROM Loan l
+ 17  WHERE  l.Approval_Status = 'APPROVED'
+ 18  AND    l.Loan_Amount > (SELECT NVL(SUM(p.Payment_Amount), 0)
+ 19  			     FROM Loan_Payment p WHERE p.Loan_ID = l.Loan_ID)
+ 20  UNION ALL
+ 21  SELECT 'Late payments with a fee', COUNT(*) FROM Loan_Payment
+ 22  WHERE  Payment_Status = 'LATE' AND Late_Fee > 0
+ 23  UNION ALL
+ 24  SELECT 'Deposits above 10,000', COUNT(*) FROM Transaction
+ 25  WHERE  Transaction_Type = 'DEPOSIT' AND Amount > 10000;
+
+TEST_CASE                                          FOUND
+--------------------------------------------- ----------
+Accounts 101 and 102                                   2
+Shared accounts                                        3
+Valid cards                                            4
+Blocked cards                                          2
+Cards past their expiration date                       2
+Approved loans not fully paid                          5
+Late payments with a fee                               6
+Deposits above 10,000                                  4
+
+8 rows selected.
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== CHECK 3: BALANCES MATCH THE HISTORY =====
+SQL> 
+SQL> SELECT a.Account_ID, a.Balance, h.calculated,
+  2  	    a.Balance - h.calculated AS difference
+  3  FROM   Account a
+  4  JOIN  (SELECT account_id, SUM(amount) AS calculated
+  5  	    FROM  (SELECT Sender_Account_ID AS account_id,
+  6  			  DECODE(Transaction_Type, 'DEPOSIT', Amount, -Amount) AS amount
+  7  		   FROM   Transaction
+  8  		   UNION ALL
+  9  		   SELECT Receiver_Account_ID, Amount
+ 10  		   FROM   Transaction WHERE Receiver_Account_ID IS NOT NULL
+ 11  		   UNION ALL
+ 12  		   SELECT Account_ID, -Payment_Amount FROM Loan_Payment)
+ 13  	    GROUP BY account_id) h ON h.account_id = a.Account_ID
+ 14  ORDER  BY a.Account_ID;
+
+ACCOUNT_ID    BALANCE CALCULATED DIFFERENCE
+---------- ---------- ---------- ----------
+       101      14550      14550          0
+       102       7600       7600          0
+       103       5700       5700          0
+       104      20500      20500          0
+       105       5600       5600          0
+       106      11000      11000          0
+       107       2275       2275          0
+       108       1250       1250          0
+       109       1300       1300          0
+       110      33000      33000          0
+
+10 rows selected.
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== CHECK 4: RULES THAT CONSTRAINTS CANNOT ENFORCE =====
+SQL> 
+SQL> COLUMN rule FORMAT A50
+SQL> SELECT 'Customers without an account' AS rule, COUNT(*) AS problems
+  2  FROM   Customer c
+  3  WHERE  NOT EXISTS (SELECT 1 FROM Customer_Account ca
+  4  			WHERE ca.Customer_ID = c.Customer_ID)
+  5  UNION ALL
+  6  SELECT 'Accounts whose shares do not add up to 1', COUNT(*)
+  7  FROM   (SELECT a.Account_ID
+  8  	     FROM   Account a
+  9  	     LEFT   JOIN Customer_Account ca ON ca.Account_ID = a.Account_ID
+ 10  	     GROUP  BY a.Account_ID
+ 11  	     HAVING NVL(SUM(ca.Ownership_Share), 0) <> 1)
+ 12  UNION ALL
+ 13  SELECT 'Cards whose customer does not own the account', COUNT(*)
+ 14  FROM   Card k
+ 15  WHERE  NOT EXISTS (SELECT 1 FROM Customer_Account ca
+ 16  			WHERE ca.Customer_ID = k.Customer_ID
+ 17  			AND   ca.Account_ID  = k.Account_ID)
+ 18  UNION ALL
+ 19  SELECT 'Card transactions on a different account', COUNT(*)
+ 20  FROM   Transaction t JOIN Card k ON k.Card_ID = t.Card_ID
+ 21  WHERE  k.Account_ID <> t.Sender_Account_ID
+ 22  UNION ALL
+ 23  SELECT 'Card transactions outside the card dates', COUNT(*)
+ 24  FROM   Transaction t JOIN Card k ON k.Card_ID = t.Card_ID
+ 25  WHERE  t.Transaction_Date NOT BETWEEN k.Issue_Date AND k.Expiration_Date
+ 26  UNION ALL
+ 27  SELECT 'Payments by someone other than the borrower', COUNT(*)
+ 28  FROM   Loan_Payment p JOIN Loan l ON l.Loan_ID = p.Loan_ID
+ 29  WHERE  p.Customer_ID <> l.Customer_ID
+ 30  UNION ALL
+ 31  SELECT 'Payments from an account the customer lacks', COUNT(*)
+ 32  FROM   Loan_Payment p
+ 33  WHERE  NOT EXISTS (SELECT 1 FROM Customer_Account ca
+ 34  			WHERE ca.Customer_ID = p.Customer_ID
+ 35  			AND   ca.Account_ID  = p.Account_ID)
+ 36  UNION ALL
+ 37  SELECT 'Payments on loans that are not approved', COUNT(*)
+ 38  FROM   Loan_Payment p JOIN Loan l ON l.Loan_ID = p.Loan_ID
+ 39  WHERE  l.Approval_Status <> 'APPROVED'
+ 40  UNION ALL
+ 41  SELECT 'Payments with a wrong remaining balance', COUNT(*)
+ 42  FROM   (SELECT p.Remaining_Balance,
+ 43  		    l.Loan_Amount - SUM(p.Payment_Amount) OVER
+ 44  		      (PARTITION BY p.Loan_ID ORDER BY p.Payment_Date, p.Payment_ID)
+ 45  		      AS calculated
+ 46  	     FROM   Loan_Payment p JOIN Loan l ON l.Loan_ID = p.Loan_ID)
+ 47  WHERE  Remaining_Balance <> calculated
+ 48  UNION ALL
+ 49  SELECT 'Payments whose status or fee does not match dates', COUNT(*)
+ 50  FROM   Loan_Payment
+ 51  WHERE  (Payment_Date >  Account_Cut_Off_Date
+ 52  	     AND (Payment_Status <> 'LATE' OR NVL(Late_Fee, 0) = 0))
+ 53  OR     (Payment_Date <= Account_Cut_Off_Date
+ 54  	     AND (Payment_Status <> 'PAID' OR NVL(Late_Fee, 0) > 0));
+
+RULE                                                 PROBLEMS
+-------------------------------------------------- ----------
+Customers without an account                                0
+Accounts whose shares do not add up to 1                    0
+Cards whose customer does not own the account               0
+Card transactions on a different account                    0
+Card transactions outside the card dates                    0
+Payments by someone other than the borrower                 0
+Payments from an account the customer lacks                 0
+Payments on loans that are not approved                     0
+Payments with a wrong remaining balance                     0
+Payments whose status or fee does not match dates           0
+
+10 rows selected.
+
+SQL> 
+SQL> SET ECHO OFF
+
+===== CONSTRAINT TESTS: SIX DELIBERATE ERRORS =====
+SQL> 
+SQL> /* A. EXPECT ORA-00001 */
+SQL> INSERT INTO Card VALUES (299, '4000000000000201', 'DEBIT', DATE '2030-01-01', '999', DATE '2026-01-01', 'ACTIVE', 101, 1);
+INSERT INTO Card VALUES (299, '4000000000000201', 'DEBIT', DATE '2030-01-01', '999', DATE '2026-01-01', 'ACTIVE', 101, 1)
+*
+ERROR at line 1:
+ORA-00001: unique constraint (HOMEWORKU.UQ_CARD_NUMBER) violated
+
+
+SQL> 
+SQL> /* B. EXPECT ORA-02291 */
+SQL> INSERT INTO Account VALUES (199, 'ACC-000199', 'CHECKING', 0, DATE '2026-12-01', 99);
+INSERT INTO Account VALUES (199, 'ACC-000199', 'CHECKING', 0, DATE '2026-12-01', 99)
+*
+ERROR at line 1:
+ORA-02291: integrity constraint (HOMEWORKU.FK_ACCOUNT_BRANCH) violated - parent key not found
+
+
+SQL> 
+SQL> /* C. EXPECT ORA-02290 */
+SQL> INSERT INTO Transaction VALUES (599, DATE '2026-12-01', 'REFUND', 10, NULL, 101, NULL, NULL, NULL, NULL);
+INSERT INTO Transaction VALUES (599, DATE '2026-12-01', 'REFUND', 10, NULL, 101, NULL, NULL, NULL, NULL)
+*
+ERROR at line 1:
+ORA-02290: check constraint (HOMEWORKU.CK_TRANS_TARGET) violated
+
+
+SQL> 
+SQL> /* D. EXPECT ORA-02290 */
+SQL> UPDATE Account SET Balance = -1 WHERE Account_ID = 101;
+UPDATE Account SET Balance = -1 WHERE Account_ID = 101
+*
+ERROR at line 1:
+ORA-02290: check constraint (HOMEWORKU.CK_ACCOUNT_BALANCE) violated
+
+
+SQL> 
+SQL> /* E. EXPECT ORA-02292 */
+SQL> DELETE FROM Branch WHERE Branch_ID = 1;
+DELETE FROM Branch WHERE Branch_ID = 1
+*
+ERROR at line 1:
+ORA-02292: integrity constraint (HOMEWORKU.FK_EMPLOYEE_BRANCH) violated - child record found
+
+
+SQL> 
+SQL> /* F. EXPECT ORA-01400 */
+SQL> INSERT INTO Loan VALUES (399, 1000, 5, 12, DATE '2026-12-01', 'PENDING', NULL);
+INSERT INTO Loan VALUES (399, 1000, 5, 12, DATE '2026-12-01', 'PENDING', NULL)
+                                                                         *
+ERROR at line 1:
+ORA-01400: cannot insert NULL into ("HOMEWORKU"."LOAN"."CUSTOMER_ID")
+
+
+SQL> 
+SQL> ROLLBACK;
+
+Rollback complete.
+
+SQL> 
+SQL> SET ECHO OFF
