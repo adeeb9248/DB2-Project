@@ -1,6 +1,9 @@
-# DB2 Project 2026-2027
+# Bank Management System (DB2 Project 2026-2027)
 
-Oracle database project: administration, a bank schema, PL/SQL, triggers, indexes and a deadlock.
+Practical assignment for Databases 2 at Damascus University, Faculty of Informatics Engineering,
+Department of Software Engineering and Information Systems.
+
+It covers Oracle administration, a bank schema, PL/SQL, triggers, an audit log, indexes and a deadlock.
 Written for Oracle 11g XE 11.2.0.2 on Windows and run in SQL*Plus.
 
 ## Contents
@@ -14,11 +17,22 @@ Written for Oracle 11g XE 11.2.0.2 on Windows and run in SQL*Plus.
 | [part2_indexes_q9_q10.sql](scripts/part2_indexes_q9_q10.sql) | Part 2, Q9 and Q10: indexes, explain plan | [part2_q9_q10_output.txt](outputs/part2_q9_q10_output.txt) |
 | [part2_deadlock_q11.sql](scripts/part2_deadlock_q11.sql) | Part 2, Q11: deadlock | [part2_q11_output.txt](outputs/part2_q11_output.txt), [alert log and trace](outputs/part2_q11_alert_and_trace.txt) |
 
-The full report is [report/DB2_Report.pdf](report/DB2_Report.pdf).
+The full report, in Arabic, is [report/DB2_Report.pdf](report/DB2_Report.pdf).
+
+## Live demo
+
+These two scripts show the finished work. Run them after all the scripts above.
+
+| Script | Shows | Run as |
+|---|---|---|
+| [demo_part1_sysdba.sql](scripts/demo_part1_sysdba.sql) | Part 1, Q1 to Q8, with SELECT statements only | SYSDBA, in SQL*Plus |
+| [demo_part2_homeworku.sql](scripts/demo_part2_homeworku.sql) | Part 2, Q1 to Q10, with 5 deliberate errors | homeworku, in SQL Developer with F5 |
+
+The Part 2 demo ends with the same balances it started with. Each run adds 2 transactions and 4 audit log rows.
 
 ## Running it
 
-Run the scripts in the order of the table. Each one starts with its own instructions.
+Run the scripts in the order of the first table. Each one starts with its own instructions.
 Where they say `cd C:\Users\d1Ab\Downloads`, use the folder that holds the scripts instead.
 
 - `part1_admin_q1_q8.sql` restarts the database and should be run only once.
@@ -26,5 +40,5 @@ Where they say `cd C:\Users\d1Ab\Downloads`, use the folder that holds the scrip
 
 ## Passwords
 
-No password is stored here. The scripts ask for it when they run.
+No password is stored here. It is typed in when it is needed.
 Database dumps and password files are excluded by `.gitignore`.
